@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Claude internal context attachments no longer appear as missing supplied documents. Document links and genuine capture gaps are preserved.
 - Frozen upload fixtures retain their exact bytes on Windows checkouts, preserving content hashes.
 - Attribution now credits matching lines from complete turn snapshots for Codex, Claude Code, Gemini CLI, Copilot CLI, Cursor IDE/interactive CLI, and Kiro CLI v2, including cross-repository shell changes. Direct edit and tool-delta matches take precedence; snapshot-based credit is marked as inferred.
 - Turn-observed changes with no authorship evidence no longer default to Human in attribution. Unmatched lines remain Unattributed, including when reading older checkpoints; proven AI matches are preserved.

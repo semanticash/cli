@@ -15,6 +15,60 @@ import (
 
 const knownPDFHash = "507573469c56b000ffd29fa5152b0aaac08b3e776cf0fd844acff0bf1944f97e"
 
+func TestNormalize_InternalAttachmentsAreNotDocumentEvidence(t *testing.T) {
+	for _, kind := range []string{"environment", "model", "total_tokens_reminder", "session_context", "date", "prompt_snapshot"} {
+		t.Run(kind, func(t *testing.T) {
+			n, err := NormalizeObservedInputs(NormalizeInput{Provider: "claude_code", SessionID: "sess", Records: []json.RawMessage{
+				json.RawMessage(`{"type":"user","uuid":"request","message":{"role":"user","content":"Implement the spec."}}`),
+				json.RawMessage(`{"type":"attachment","uuid":"metadata","parentUuid":"request","attachment":{"type":"` + kind + `","text":"internal context"}}`),
+				json.RawMessage(`{"type":"attachment","uuid":"file","parentUuid":"metadata","attachment":{"type":"file","filename":"spec.md","content":{"type":"text","file":{"content":"Preserve archived state."}}}}`),
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n.Ancestry["metadata"] != "request" || n.AttachmentAncestry["metadata"] != "request" {
+				t.Fatal("internal attachment ancestry was lost")
+			}
+			for _, ev := range n.Turns {
+				if ev.TurnID == "unresolved" {
+					continue
+				}
+				if len(ev.Observations) != 0 || len(ev.RequestLinks) != 0 || len(ev.Gaps) != 0 {
+					t.Fatalf("internal context became document evidence: %+v", ev)
+				}
+			}
+			unresolved := findTurn(n, "unresolved")
+			if unresolved == nil || len(unresolved.Observations) != 1 || unresolved.Observations[0].DeliveryID != "att:file" || unresolved.Observations[0].UnresolvedParentID != "metadata" {
+				t.Fatalf("real attachment lost its parent: %+v", unresolved)
+			}
+			if got := string(n.Contents[unresolved.Observations[0].Representation.ContentRef]); got != "Preserve archived state." {
+				t.Fatalf("attachment body = %q", got)
+			}
+		})
+	}
+}
+
+func TestNormalize_MissingAndUnknownAttachmentsKeepGaps(t *testing.T) {
+	for _, attachment := range []string{`null`, `{}`, `{"type":"file","filename":"spec.md"}`, `{"type":"future_document"}`} {
+		t.Run(attachment, func(t *testing.T) {
+			n, err := NormalizeObservedInputs(NormalizeInput{Provider: "claude_code", SessionID: "sess", Records: []json.RawMessage{
+				json.RawMessage(`{"type":"user","uuid":"request","message":{"role":"user","content":"Implement the spec."}}`),
+				json.RawMessage(`{"type":"attachment","uuid":"input","parentUuid":"request","attachment":` + attachment + `}`),
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(n.Turns) != 1 || len(n.Turns[0].Observations) != 1 {
+				t.Fatalf("attachment disappeared: %+v", n)
+			}
+			obs := n.Turns[0].Observations[0]
+			if obs.Representation.State != observedinput.RepUnavailable || len(obs.Gaps) == 0 {
+				t.Fatalf("missing content has no gap: %+v", obs)
+			}
+		})
+	}
+}
+
 func normalizeFixture(t *testing.T, name string) Normalized {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("testdata", "observedinput", name))

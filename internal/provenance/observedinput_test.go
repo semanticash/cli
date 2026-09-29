@@ -139,6 +139,65 @@ func normalizeFixtureForRepo(t *testing.T, name string) claudeagent.Normalized {
 	return normalizeFixtureWithProvider(t, name, "claude_code")
 }
 
+func TestObservedInput_InternalAttachmentAncestrySurvivesBatches(t *testing.T) {
+	ctx := context.Background()
+	r := newObservedRepo(t)
+	turnID := r.insertPrompt(t, "request")
+	batches := [][]string{
+		{`{"type":"user","uuid":"request","message":{"role":"user","content":"Implement the spec."}}`},
+		{
+			`{"type":"attachment","uuid":"environment","parentUuid":"request","attachment":{"type":"environment","snapshot":{"platform":"darwin"}}}`,
+			`{"type":"attachment","uuid":"model","parentUuid":"environment","attachment":{"type":"model","text":"Model identity"}}`,
+			`{"type":"attachment","uuid":"tokens","parentUuid":"model","attachment":{"type":"total_tokens_reminder","text":"Token budget"}}`,
+			`{"type":"attachment","uuid":"session","parentUuid":"tokens","attachment":{"type":"session_context","context":{"gitStatus":"clean"}}}`,
+			`{"type":"attachment","uuid":"date","parentUuid":"session","attachment":{"type":"date","date":"2026-09-26"}}`,
+			`{"type":"attachment","uuid":"system","parentUuid":"date","attachment":{"type":"prompt_snapshot","systemPrompt":["System instructions"]}}`,
+		},
+		{
+			`{"type":"attachment","uuid":"spec","parentUuid":"system","attachment":{"type":"file","filename":"spec.md","content":{"type":"text","file":{"content":"Preserve archived state."}}}}`,
+			`{"type":"assistant","uuid":"call","parentUuid":"system","message":{"role":"assistant","content":[{"type":"tool_use","id":"read","name":"Read"}]}}`,
+			`{"type":"user","uuid":"result","parentUuid":"call","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"read","content":"Later context."}]}}`,
+		},
+	}
+	for i, batch := range batches {
+		n := normalizeBatch(t, batch)
+		if i == 1 && (len(n.Turns) != 0 || len(n.Contents) != 0) {
+			t.Fatal("internal metadata produced document evidence")
+		}
+		if err := PersistObservedInputs(ctx, r.path, "claude_code", r.providerSession, int64(i+1), n.Turns, n.Contents, n.CallOwners, n.Ancestry, n.AttachmentAncestry); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bs, err := blobs.NewStore(repoObjects(r.path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	PackageTurn(ctx, r.path, TurnContext{Provider: "claude_code", SessionID: r.providerSession, TurnID: turnID, StartedAt: 1, CompletedAt: 4}, bs)
+	var bundle provenanceBundle
+	if err := json.Unmarshal(packagedBundle(t, r, turnID, bs), &bundle); err != nil {
+		t.Fatal(err)
+	}
+	if bundle.ObservedInput == nil || bundle.ObservedInput.Unavailable || bundle.ObservedInput.Observations != 2 || bundle.ObservedInput.Gaps != 0 {
+		t.Fatalf("unexpected input section: %+v", bundle.ObservedInput)
+	}
+	raw, err := bs.Get(ctx, bundle.ObservedInput.EvidenceHash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ev observedinput.Evidence
+	if err := json.Unmarshal(raw, &ev); err != nil {
+		t.Fatal(err)
+	}
+	if len(ev.RequestLinks) != 1 || ev.RequestLinks[0].DeliveryID != "att:spec" || len(ev.ToolCallLinks) != 1 || ev.ToolCallLinks[0].ToolCallID != "read" {
+		t.Fatalf("attachment or call ownership lost: %+v", ev)
+	}
+	for _, obs := range ev.Observations {
+		if obs.TurnID != turnID || len(obs.Gaps) != 0 {
+			t.Fatalf("observation was not resolved: %+v", obs)
+		}
+	}
+}
+
 func normalizeFixtureWithProvider(t *testing.T, name, provider string) claudeagent.Normalized {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join("..", "agents", "claude", "testdata", "observedinput", name))

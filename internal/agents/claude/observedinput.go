@@ -206,6 +206,13 @@ func NormalizeObservedInputs(in NormalizeInput) (Normalized, error) {
 				assign(toolCallTurn[r.link.ToolCallID], r.obs, r.link)
 			}
 		case "attachment":
+			if rec.Attachment != nil {
+				switch rec.Attachment.Type {
+				case "environment", "model", "total_tokens_reminder", "session_context", "date", "prompt_snapshot":
+					// Internal context is not a supplied document; ancestry is already indexed.
+					continue
+				}
+			}
 			obs, link, gap, parentID := attachmentObserved(in, rec, ord, requestByUUID, put)
 			if parentID != "" {
 				tb := turnFor(parentID)
