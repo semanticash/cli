@@ -11,13 +11,9 @@ import (
 // renameRetrySleep allows tests to coordinate transient-error retries.
 var renameRetrySleep = time.Sleep
 
-// SafeRename moves src to dst, replacing dst if it exists. It never
-// removes dst first: if the call fails, dst is left untouched.
-//
-// On Windows it delegates to ReplaceFile, which replaces dst in a single
-// MoveFileEx call and retries transient sharing, lock, and access errors
-// caused by concurrent readers or writers. On other platforms it is a
-// single atomic os.Rename with no retries.
+// SafeRename moves src to dst, replacing dst if it exists. A failed
+// call leaves dst unchanged. On Windows it uses ReplaceFile, which
+// retries transient sharing, lock, and access errors.
 func SafeRename(src, dst string) error {
 	if runtime.GOOS != "windows" {
 		return os.Rename(src, dst)

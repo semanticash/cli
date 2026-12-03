@@ -89,8 +89,8 @@ func TestSafeRename_OverwritesExisting(t *testing.T) {
 	}
 }
 
-// TestSafeRename_FailureKeepsDestination verifies a failed replacement
-// leaves the existing destination in place on every platform.
+// TestSafeRename_FailureKeepsDestination verifies that a failed
+// replacement leaves dst unchanged.
 func TestSafeRename_FailureKeepsDestination(t *testing.T) {
 	for _, tc := range []struct {
 		name string

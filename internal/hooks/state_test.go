@@ -380,8 +380,8 @@ func TestSaveCaptureState_ConcurrentReadersAndWriters(t *testing.T) {
 			defer wg.Done()
 			s, err := LoadCaptureState(sessionID)
 			if err != nil {
-				// SafeRename never removes the destination, so readers
-				// must not see ErrNoCaptureState once the seed exists.
+				// Writers never remove the seeded file, so
+				// ErrNoCaptureState is a failure.
 				errs <- err
 				return
 			}
