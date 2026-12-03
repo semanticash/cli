@@ -88,3 +88,35 @@ func TestSafeRename_OverwritesExisting(t *testing.T) {
 		t.Errorf("content = %q, want new", got)
 	}
 }
+
+// TestSafeRename_FailureKeepsDestination verifies that a failed
+// replacement leaves dst unchanged.
+func TestSafeRename_FailureKeepsDestination(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		fn   func(src, dst string) error
+	}{
+		{"SafeRename", SafeRename},
+		{"ReplaceFile", ReplaceFile},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			src := filepath.Join(dir, "missing.txt")
+			dst := filepath.Join(dir, "dst.txt")
+
+			if err := os.WriteFile(dst, []byte("old"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := tc.fn(src, dst); err == nil {
+				t.Fatalf("%s with missing src succeeded, want error", tc.name)
+			}
+			got, err := os.ReadFile(dst)
+			if err != nil {
+				t.Fatalf("dst removed by failed %s: %v", tc.name, err)
+			}
+			if string(got) != "old" {
+				t.Errorf("dst content = %q, want old", got)
+			}
+		})
+	}
+}
