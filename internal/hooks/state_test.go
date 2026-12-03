@@ -17,8 +17,8 @@ import (
 // filesystem error that can still surface under heavy concurrent
 // rename/open contention:
 //
-//   - ERROR_ACCESS_DENIED (5): two writers race the Remove/Rename
-//     sequence and one keeps losing.
+//   - ERROR_ACCESS_DENIED (5): two writers race to replace the same
+//     destination and one keeps losing.
 //   - ERROR_SHARING_VIOLATION (32): a reader's os.Open lands in the
 //     brief window where a writer's rename is in flight.
 //
@@ -380,13 +380,8 @@ func TestSaveCaptureState_ConcurrentReadersAndWriters(t *testing.T) {
 			defer wg.Done()
 			s, err := LoadCaptureState(sessionID)
 			if err != nil {
-				// On Windows, SafeRename replaces the destination with
-				// a remove-then-rename sequence. A reader can briefly
-				// see ErrNoCaptureState in that window. Other errors,
-				// including JSON parse failures, still fail the test.
-				if runtime.GOOS == "windows" && errors.Is(err, ErrNoCaptureState) {
-					return
-				}
+				// SafeRename never removes the destination, so readers
+				// must not see ErrNoCaptureState once the seed exists.
 				errs <- err
 				return
 			}
