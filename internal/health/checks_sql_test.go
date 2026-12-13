@@ -154,9 +154,9 @@ func TestAssembleManifestChecks_FailedSurfacedAsWarn(t *testing.T) {
 // the field-level detail that follows.
 func TestAssembleManifestChecks_GroupsRedactionFailuresByKind(t *testing.T) {
 	rows := []sqldb.ListFailedManifestReasonsRow{
-		{LastError: "redaction failed: bundle: redact bundle: steps: unmarshal: unexpected JSON type", Count: 2},
-		{LastError: "redaction failed: bundle: redact bundle: steps[0].summary: apply: detector init", Count: 1},
-		{LastError: "redaction failed: step_provenance: redact step_provenance: tool_response.content[0].text: apply: detector init", Count: 1},
+		{LastError: "redaction failed: bundle: steps: unmarshal: unexpected JSON type", Count: 2},
+		{LastError: "redaction failed: bundle: steps[0].summary: apply: detector init", Count: 1},
+		{LastError: "redaction failed: step_provenance: tool_response.content[0].text: apply: detector init", Count: 1},
 	}
 	checks := assembleManifestChecks(map[string]int64{"failed": 4}, rows)
 

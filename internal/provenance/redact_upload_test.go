@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -118,6 +119,79 @@ func TestRedactForUpload_SecretNeverInOutput(t *testing.T) {
 				t.Errorf("secret leaked: %s", out)
 			}
 		})
+	}
+}
+
+// fakePrivateKeyBody returns a key body that, between BEGIN and END lines,
+// matches the private key rule. Built from parts so this file does not trip
+// secret scanners.
+func fakePrivateKeyBody() string {
+	return "MIIEpAIBAAKCAQEA0Z3VS5JJcds3xfn" + "/ygWyF8PbnGcY5unA67hFdJBEEH6kMRMD"
+}
+
+// A secret split across the elements of a string array, such as a private key
+// in Edit patch lines, is found as a whole. It is either removed or the blob
+// fails closed, and the key body never reaches the output, errors or logs.
+func TestRedactStepProvenance_SecretSplitAcrossArrayElements(t *testing.T) {
+	body := fakePrivateKeyBody()
+	logs := captureLogs(t)
+	prov := mustJSON(t, map[string]any{
+		"tool_name": "Edit",
+		"tool_response": map[string]any{
+			"filePath": "deploy/key.pem",
+			"structuredPatch": []any{
+				map[string]any{"oldStart": 1, "lines": []any{
+					"+-----BEGIN RSA " + "PRIVATE KEY-----",
+					"+" + body,
+					"+-----END RSA " + "PRIVATE KEY-----",
+				}},
+			},
+		},
+	})
+
+	out, err := RedactForUpload(prov, "step_provenance", testRepoRoot)
+	if strings.Contains(string(out), body) {
+		t.Errorf("key body leaked: %s", out)
+	}
+	if err != nil {
+		t.Logf("failed closed: %v", err)
+		if out != nil {
+			t.Errorf("failed redaction returned bytes: %s", out)
+		}
+		if strings.Contains(err.Error(), body) {
+			t.Errorf("error contains the key body: %v", err)
+		}
+		if !strings.Contains(err.Error(), "tool_response.structuredPatch[0].lines") {
+			t.Errorf("error should name the field: %v", err)
+		}
+	}
+	if strings.Contains(logs.String(), body) {
+		t.Errorf("logs contain the key body:\n%s", logs.String())
+	}
+}
+
+// String arrays without secrets come through unchanged.
+func TestRedactStepProvenance_OrdinaryStringArrayUnchanged(t *testing.T) {
+	lines := []any{"-old line", "+new line", " context", "", "+func main() {}"}
+	prov := mustJSON(t, map[string]any{
+		"tool_response": map[string]any{"structuredPatch": []any{map[string]any{"lines": lines}}},
+	})
+	out, err := RedactForUpload(prov, "step_provenance", testRepoRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		ToolResponse struct {
+			StructuredPatch []struct {
+				Lines []any `json:"lines"`
+			} `json:"structuredPatch"`
+		} `json:"tool_response"`
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.ToolResponse.StructuredPatch) != 1 || !reflect.DeepEqual(got.ToolResponse.StructuredPatch[0].Lines, lines) {
+		t.Errorf("lines changed: %s", out)
 	}
 }
 
@@ -427,6 +501,9 @@ func TestBuildSyncResult_RedactionFailureIsRecorded(t *testing.T) {
 			}
 			if strings.Contains(lastError, secret) {
 				t.Errorf("last_error contains the secret: %q", lastError)
+			}
+			if strings.Contains(lastError, ": redact ") {
+				t.Errorf("last_error repeats the kind: %q", lastError)
 			}
 			if strings.Contains(logs.String(), secret) {
 				t.Errorf("log output contains the secret:\n%s", logs.String())

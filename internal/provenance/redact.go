@@ -195,6 +195,9 @@ func redactValue(raw json.RawMessage, repoRoot, field string) (json.RawMessage, 
 		if err := json.Unmarshal(raw, &elements); err != nil {
 			return nil, &walkError{field: field, reason: "unmarshal", err: safeJSONError(err)}
 		}
+		if lines, ok := stringElements(elements); ok {
+			return redactStringArray(raw, elements, lines, field)
+		}
 		for i, el := range elements {
 			redacted, err := redactValue(el, repoRoot, fmt.Sprintf("%s[%d]", field, i))
 			if err != nil {
@@ -230,6 +233,51 @@ func redactValue(raw json.RawMessage, repoRoot, field string) (json.RawMessage, 
 		}
 		return raw, nil
 	}
+}
+
+// stringElements decodes an array whose elements are all strings.
+func stringElements(elements []json.RawMessage) ([]string, bool) {
+	if len(elements) == 0 {
+		return nil, false
+	}
+	lines := make([]string, len(elements))
+	for i, el := range elements {
+		trimmed := bytes.TrimSpace(el)
+		if len(trimmed) == 0 || trimmed[0] != '"' || json.Unmarshal(trimmed, &lines[i]) != nil {
+			return nil, false
+		}
+	}
+	return lines, true
+}
+
+// redactStringArray scans a string array as lines, so a secret split across
+// elements, such as a key in patch lines, is found. A secret that cannot be
+// removed line by line fails the walk.
+func redactStringArray(raw json.RawMessage, elements []json.RawMessage, lines []string, field string) (json.RawMessage, error) {
+	redacted, err := redactHunkLines(lines)
+	if err != nil {
+		return nil, &walkError{field: field, reason: "apply", err: err}
+	}
+	changed := false
+	for i := range lines {
+		if redacted[i] == lines[i] {
+			continue
+		}
+		encoded, err := json.Marshal(redacted[i])
+		if err != nil {
+			return nil, &walkError{field: fmt.Sprintf("%s[%d]", field, i), reason: "marshal", err: err}
+		}
+		elements[i] = encoded
+		changed = true
+	}
+	if !changed {
+		return raw, nil
+	}
+	out, err := json.Marshal(elements)
+	if err != nil {
+		return nil, &walkError{field: field, reason: "marshal", err: err}
+	}
+	return out, nil
 }
 
 // redactObject normalizes path fields, then redacts every value. Paths are
@@ -272,10 +320,11 @@ func walkFailure(kind string, err error) error {
 // do not contain payload content; see safeJSONError.
 func redactFailure(kind, field, reason string, err error) error {
 	slog.Warn("provenance: redaction failed", "kind", kind, "reason", reason, "field", field, "err", err)
+	// The sync layer prefixes the kind when it records the failure.
 	if field == "" {
-		return fmt.Errorf("redact %s: %s: %w", kind, reason, err)
+		return fmt.Errorf("%s: %w", reason, err)
 	}
-	return fmt.Errorf("redact %s: %s: %s: %w", kind, field, reason, err)
+	return fmt.Errorf("%s: %s: %w", field, reason, err)
 }
 
 // safeJSONError describes a decode failure without echoing input. JSON
@@ -321,10 +370,10 @@ func redactToolDelta(blob []byte, _ string) ([]byte, error) {
 		for j := range delta.Files[i].Hunks {
 			h := &delta.Files[i].Hunks[j]
 			if h.OldLines, err = redactHunkLines(h.OldLines); err != nil {
-				return nil, fmt.Errorf("redact tool_delta: files[%d].hunks[%d].old_lines: %w", i, j, err)
+				return nil, redactFailure("tool_delta", fmt.Sprintf("files[%d].hunks[%d].old_lines", i, j), "apply", err)
 			}
 			if h.NewLines, err = redactHunkLines(h.NewLines); err != nil {
-				return nil, fmt.Errorf("redact tool_delta: files[%d].hunks[%d].new_lines: %w", i, j, err)
+				return nil, redactFailure("tool_delta", fmt.Sprintf("files[%d].hunks[%d].new_lines", i, j), "apply", err)
 			}
 		}
 	}
@@ -364,11 +413,13 @@ func redactHunkLines(lines []string) ([]string, error) {
 		return nil, err
 	}
 	if residual != rejoined {
-		slog.Warn("provenance: redaction failed", "kind", "tool_delta", "reason", "multiline_secret")
-		return nil, fmt.Errorf("tool_delta: secret spans hunk line boundary")
+		return nil, errSecretSpansLines
 	}
 	return out, nil
 }
+
+// errSecretSpansLines reports a secret that cannot be removed line by line.
+var errSecretSpansLines = errors.New("secret spans line boundary")
 
 // RewriteBundleHashes replaces local CAS references with redacted upload hashes.
 // Unmapped delta hashes are removed because their objects were not uploaded.

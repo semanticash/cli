@@ -34,7 +34,7 @@ All Semantica data is stored locally in `.semantica/` within the repository. No 
 ### Outbound redaction
 
 - LLM prompts and remote attribution payloads are passed through best-effort secret redaction before they leave the machine.
-- Uploaded turn provenance is redacted in full: every text value in tool inputs and results, at any depth, plus step and response summaries. File paths are made repo-relative first.
+- Uploaded turn provenance has every text value redacted: values in tool inputs and results at any depth, and step and response summaries. File paths are made repo-relative first. Field names are not redacted.
 - `remote_url` values are sanitized before upload so embedded credentials, query strings, and fragments are not sent upstream.
 - Redaction does not rewrite local raw capture in `.semantica/`.
 - If the redactor cannot initialize, the affected outbound operation fails closed instead of sending raw content.
