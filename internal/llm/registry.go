@@ -178,6 +178,17 @@ func chainErr(prev error, writerName string, err error) error {
 	return fmt.Errorf("%s: %w", writerName, err)
 }
 
+// CheckInstalled returns nil when at least one writer's CLI is installed,
+// and otherwise the error naming the CLIs to install.
+func (r *WriterRegistry) CheckInstalled() error {
+	for _, w := range r.writers {
+		if w.Find() != "" {
+			return nil
+		}
+	}
+	return r.notInstalledError()
+}
+
 // notInstalledError reports the registered CLIs that can satisfy the request.
 func (r *WriterRegistry) notInstalledError() error {
 	names := make([]string, 0, len(r.writers))

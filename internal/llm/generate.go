@@ -65,11 +65,16 @@ func runClaude(ctx context.Context, claudePath, prompt string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, llmShellTimeout)
 	defer cancel()
 
+	// Run with no tools, MCP servers or hooks, so prompt content cannot make
+	// the model read local files or trigger other programs. Admin-managed
+	// settings still apply and cannot be turned off from the command line.
 	cmd := exec.CommandContext(ctx, claudePath,
 		"--print",
 		"--output-format", "json",
 		"--model", defaultModel,
 		"--setting-sources", "",
+		"--tools", "",
+		"--strict-mcp-config",
 	)
 	platform.HideWindow(cmd)
 	cmd.Stdin = strings.NewReader(prompt)

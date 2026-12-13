@@ -16,6 +16,10 @@ import (
 	"github.com/semanticash/cli/internal/turncapture"
 )
 
+// turnCaptureTimeout bounds each turn-capture step so agent hooks stay fast.
+// A step that runs out records a gap instead of failing the hook.
+var turnCaptureTimeout = 5 * time.Second
+
 func turnRecorder() (turncapture.Recorder, error) {
 	base, err := broker.GlobalBase()
 	return turncapture.Recorder{Root: filepath.Join(base, "turn-observations")}, err
@@ -41,7 +45,7 @@ func beginTurnCapture(ctx context.Context, provider string, event *Event, bh *br
 	if turnCaptureSession(provider, event) == "" {
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, turnCaptureTimeout)
 	defer cancel()
 	r, err := turnRecorder()
 	if err == nil {
@@ -115,7 +119,7 @@ func observeTurnCapture(ctx context.Context, provider string, event *Event) {
 	if _, err := os.Stat(r.Root); err != nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, turnCaptureTimeout)
 	defer cancel()
 	if err := r.Observe(ctx, provider, turnCaptureSession(provider, event), event.ProviderTurnID, evidence, stop); err != nil {
 		slog.Warn("turn observation evidence failed", "err", err)

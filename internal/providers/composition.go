@@ -14,15 +14,12 @@ import (
 )
 
 // NewWriterRegistry returns the CLI's LLM writers in fallback order.
-// The first available writer to complete successfully wins.
+// Only agents whose CLI can run with every tool disabled are listed:
+// generated text lands in commit messages, PR descriptions and uploads,
+// so the model must not be able to read local files.
 func NewWriterRegistry() *llm.WriterRegistry {
 	return llm.NewWriterRegistry(
 		llm.Claude(),
-		llm.Codex(),
-		llm.Cursor(),
-		llm.Gemini(),
-		llm.Copilot(),
-		llm.KiroCLI(),
 	)
 }
 

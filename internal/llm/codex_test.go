@@ -21,6 +21,10 @@ func TestMain(m *testing.M) {
 		runFakeCodex()
 		return
 	}
+	if os.Getenv("GO_TEST_HELPER_CLAUDE") == "1" {
+		runFakeClaude()
+		return
+	}
 	os.Exit(m.Run())
 }
 
