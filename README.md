@@ -164,19 +164,17 @@ and [worker capture readiness](docs/architecture.md#capture-readiness) for retri
   <img src="docs/images/semantica-blame-view-screen.png" alt="semantica blame output" width="600">
 </p>
 
-Each commit gets a machine-readable lineage trailer, and can also append attribution and diagnostics trailers:
+Each commit gets one trailer that links it to its Semantica checkpoint, even with `git commit --no-verify`:
 
 ```text
-Semantica-Checkpoint: chk_abc123
-Semantica-Attribution: 42% claude_code (18/43 lines)
-Semantica-Diagnostics: 3 files, lines: 15 exact, 2 modified, 1 formatted
+Semantica-Session: sx_01JF8Z3K4M5N6P7Q8R9S0T1V2W
 ```
 
-`Semantica-Checkpoint` is the stable internal lineage record ID for the commit and is always included. `Semantica-Attribution` and `Semantica-Diagnostics` can be toggled together with:
+The trailer keeps the link when a commit is rebased, cherry-picked or squash-merged, and shows your team the tool is in use. Turn it off per repository with:
 
 ```bash
+semantica set trailers disabled    # commits still get a checkpoint
 semantica set trailers enabled
-semantica set trailers disabled    # keep only the lineage trailer
 ```
 
 ### Explain commits

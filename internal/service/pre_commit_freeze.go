@@ -18,7 +18,7 @@ var workspaceFreezeDeadline = 2 * time.Second
 
 // tryPairWorkspaceObservation records a workspace freeze and its commit pair.
 // It returns true once the durable handoff owns recovery of the commit checkpoint.
-func (s *PreCommitService) tryPairWorkspaceObservation(ctx context.Context, h *sqlstore.Handle, repoID, repoRoot, semDir string, base commitHandoff, commitCheckpointID string, createdAt int64) bool {
+func (s *PreCommitService) tryPairWorkspaceObservation(ctx context.Context, h *sqlstore.Handle, repoID, repoRoot, semDir, handoffPath string, base commitHandoff, commitCheckpointID string, createdAt int64) bool {
 	dctx, cancel := context.WithTimeout(ctx, workspaceFreezeDeadline)
 	defer cancel()
 
@@ -39,7 +39,7 @@ func (s *PreCommitService) tryPairWorkspaceObservation(ctx context.Context, h *s
 	// Persist the pairing before inserting either checkpoint.
 	upgraded := base
 	upgraded.Freeze = freeze
-	if err := writeCommitHandoff(semDir, upgraded); err != nil {
+	if err := writeCommitHandoff(handoffPath, upgraded); err != nil {
 		util.AppendActivityLog(semDir, "pre-commit warning: upgrade handoff failed: %v", err)
 		release(dctx)
 		return false

@@ -171,11 +171,7 @@ func reEnableLocal(ctx context.Context, repo *git.Repo, repoRoot, semDir, dbPath
 
 	// Reinstall hooks to ensure on-disk scripts are up to date.
 	hooksInstalled := true
-	for _, hi := range []git.HookInstallOptions{
-		{Name: "pre-commit", Subcommand: "pre-commit"},
-		{Name: "post-commit", Subcommand: "post-commit"},
-		{Name: "commit-msg", Subcommand: "commit-msg", PassArgs: true},
-	} {
+	for _, hi := range gitHooks {
 		if err := repo.InstallSemanticaHook(ctx, hi); err != nil {
 			fmt.Fprintf(os.Stderr, "semantica: warning: reinstall %s hook: %v\n", hi.Name, err)
 			hooksInstalled = false
@@ -345,26 +341,10 @@ func (s *EnableService) initLocalState(
 		fmt.Fprintf(os.Stderr, "semantica: warning: failed to update .gitignore: %v\n", err)
 	}
 
-	if err := repo.InstallSemanticaHook(ctx, git.HookInstallOptions{
-		Name:       "pre-commit",
-		Subcommand: "pre-commit",
-	}); err != nil {
-		return nil, fmt.Errorf("install pre-commit hook: %w", err)
-	}
-
-	if err := repo.InstallSemanticaHook(ctx, git.HookInstallOptions{
-		Name:       "post-commit",
-		Subcommand: "post-commit",
-	}); err != nil {
-		return nil, fmt.Errorf("install post-commit hook: %w", err)
-	}
-
-	if err := repo.InstallSemanticaHook(ctx, git.HookInstallOptions{
-		Name:       "commit-msg",
-		Subcommand: "commit-msg",
-		PassArgs:   true,
-	}); err != nil {
-		return nil, fmt.Errorf("install commit-msg hook: %w", err)
+	for _, hi := range gitHooks {
+		if err := repo.InstallSemanticaHook(ctx, hi); err != nil {
+			return nil, fmt.Errorf("install %s hook: %w", hi.Name, err)
+		}
 	}
 
 	return &EnableResult{
@@ -375,6 +355,12 @@ func (s *EnableService) initLocalState(
 		CheckpointID:   checkpointID,
 		HooksInstalled: true,
 	}, nil
+}
+
+// gitHooks are the git hooks Semantica installs in each enabled repository.
+var gitHooks = []git.HookInstallOptions{
+	{Name: "prepare-commit-msg", Subcommand: "prepare-commit-msg", PassArgs: true},
+	{Name: "post-commit", Subcommand: "post-commit"},
 }
 
 func ensureSemanticaGitignore(repoRoot string) error {

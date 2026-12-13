@@ -78,66 +78,34 @@ behind those commits.
 
 ## Commit Trailers
 
-Semantica always appends a machine-readable lineage trailer during the commit-msg hook. Attribution and diagnostics trailers are enabled by default and can be toggled with `semantica set trailers enabled|disabled`.
+Each commit gets one trailer that links it to its Semantica checkpoint:
+
+```text
+Semantica-Session: sx_01JF8Z3K4M5N6P7Q8R9S0T1V2W
+```
+
+The value is the commit's checkpoint ID: `sx_` followed by a ULID, so IDs sort by time and are easy to search for in history. The trailer is visible on purpose: it keeps the link when a commit is rebased, cherry-picked or squash-merged, and it shows your team the tool is in use.
 
 ### How it works
 
-The pre-commit hook writes a handoff file (`.semantica/.pre-commit-checkpoint`) containing the internal lineage record ID and timestamp. The commit-msg hook reads this file and appends trailers to the commit message.
+The `prepare-commit-msg` hook creates the checkpoint ID, adds the trailer and records the staged tree for `post-commit`, which links the commit to its checkpoint. Git runs `prepare-commit-msg` even with `git commit --no-verify`, so those commits are linked too. The hook does no diff or database work.
 
-When trailer emission is enabled and AI is detected, the trailers look like this:
+- **Amend** keeps the commit's existing ID.
+- **Reused messages** (`git commit -c` or `-C <commit>`) get a new ID, so two commits never share one.
+- **Merge commits** get no trailer.
+- **Existing trailers** in the message are left as they are.
 
+### Turning it off
+
+```bash
+semantica set trailers disabled    # commits still get a checkpoint
+semantica set trailers enabled
 ```
-Semantica-Checkpoint: chk_abc123
-Semantica-Attribution: 42% claude_code (sonnet) (18/43 lines)
-Semantica-Diagnostics: 3 files, lines: 15 exact, 2 modified, 1 formatted
-```
-
-- **Lineage ID** - `Semantica-Checkpoint` links the commit to Semantica's internal lineage record
-- **Attribution** - per-provider AI percentage with line-level counts (one trailer per provider if multiple contributed). Provider-touch-only evidence is shown as `provider-touched N lines` instead of being mixed into the headline percentage. If no AI evidence matches the commit, this becomes `0% AI detected (0/N lines)`.
-- **Diagnostics** - aggregate match statistics. If no AI matches the commit, this explains whether no AI events existed in the commit lineage window, whether AI events existed but did not match the committed files, or whether only provider-touch evidence was available.
-
-When trailer emission is disabled:
-
-```text
-Semantica-Checkpoint: chk_abc123
-```
-
-When no AI sessions exist in the commit lineage window:
-
-```text
-Semantica-Checkpoint: chk_abc123
-Semantica-Attribution: 0% AI detected (0/141 lines)
-Semantica-Diagnostics: no AI events found in the commit lineage window
-```
-
-When AI sessions exist but do not modify the committed files:
-
-```text
-Semantica-Checkpoint: chk_abc123
-Semantica-Attribution: 0% AI detected (0/141 lines)
-Semantica-Diagnostics: AI session events found, but no file-modifying changes matched this commit
-```
-
-When a provider reports file-touch evidence without line-level payloads:
-
-```text
-Semantica-Checkpoint: chk_abc123
-Semantica-Attribution: cursor provider-touched 12 lines
-Semantica-Diagnostics: 1 files, 12 provider-touched lines (no line-level evidence)
-```
-
-### Prerequisites
-
-- Semantica enabled (`semantica enable`)
-- Git hooks installed (happens automatically during enable)
-- Attribution and diagnostics trailers enabled if you want those extra trailers (`semantica set trailers enabled`)
 
 ### Caveats
 
-- Trailers are skipped if the handoff file is missing (e.g., `git commit --no-verify` skips the pre-commit hook).
-- Duplicate trailers are prevented - if a `Semantica-Checkpoint` trailer already exists (e.g., `git commit --amend`), it won't be added again.
-- `Semantica-Checkpoint` is always appended when trailer insertion runs. It carries the internal lineage record ID. `Semantica-Attribution` and `Semantica-Diagnostics` are controlled together by the `trailers` setting.
-- Attribution trailers are best-effort. If attribution cannot be computed at all (for example, the database is unavailable or the hook times out) and trailer emission is enabled, Semantica appends the lineage trailer plus `Semantica-Diagnostics: attribution unavailable`.
+- `git commit -C HEAD` reaches the hook exactly like `git commit --amend`, so the new commit keeps the previous commit's ID.
+- Commits made before upgrading keep their old `Semantica-Checkpoint` trailers; Semantica no longer reads them.
 
 ---
 

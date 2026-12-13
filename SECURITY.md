@@ -20,7 +20,7 @@ We will acknowledge receipt within 48 hours and aim to provide an initial assess
 This policy covers the Semantica CLI (`semanticash/cli`) and its interactions with:
 
 - Local filesystem (`.semantica/` directory, blob store, SQLite database)
-- Git hooks (pre-commit, commit-msg, post-commit)
+- Git hooks (prepare-commit-msg, post-commit)
 - AI provider session data (read-only ingestion)
 - Authentication credentials (OS keychain when available, file fallback at `~/.config/semantica/credentials.json`)
 - Remote API communication (when configured)
@@ -54,7 +54,7 @@ Hooks installed by `semantica enable` are standard shell scripts in `.git/hooks/
 
 - Run only when `.semantica/enabled` exists
 - Do not perform heavy attribution or network work in the foreground commit path - the background worker is fully detached
-- Never modify repository content beyond appending trailers to the commit message
+- Never modify repository content beyond adding the `Semantica-Session` trailer to the commit message
 - Are inert after `semantica disable`
 
 ### AI provider data

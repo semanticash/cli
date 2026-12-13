@@ -496,7 +496,7 @@ func checkGitHooks(ctx context.Context, repoPath string) []Check {
 	}
 
 	var checks []Check
-	for _, name := range []string{"pre-commit", "post-commit"} {
+	for _, name := range []string{"prepare-commit-msg", "post-commit"} {
 		path := filepath.Join(hooksDir, name)
 		data, err := os.ReadFile(path)
 		switch {

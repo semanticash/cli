@@ -66,22 +66,34 @@ func readCommitReceiptEntries(semDir string) (string, []os.DirEntry, error) {
 	return dir, entries, err
 }
 
+// commitHandoffFile is the handoff's name inside the worktree's git directory,
+// so concurrent commits in different worktrees never share one.
+const commitHandoffFile = "semantica-commit-handoff"
+
+// commitHandoffPath returns the handoff path for the repo's current worktree.
+func commitHandoffPath(ctx context.Context, repo *git.Repo) (string, error) {
+	dir, err := repo.GitDir(ctx)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, commitHandoffFile), nil
+}
+
 // writeCommitHandoff stores commit checkpoint state for post-commit processing.
-// The checkpoint ID remains first for commit-msg compatibility.
-func writeCommitHandoff(semDir string, h commitHandoff) error {
+func writeCommitHandoff(path string, h commitHandoff) error {
 	line := fmt.Sprintf("%s|%d|%s|%s", h.CheckpointID, h.CreatedAt, h.Tree, h.Head)
 	if h.Freeze != nil {
 		line += fmt.Sprintf("|%s|%s|%s|%d",
 			h.Freeze.ObservationID, h.Freeze.Tree, h.Freeze.Ref, h.Freeze.EventCursor)
 	}
 	line += "\n"
-	return platform.WriteFileAtomic(util.PreCommitCheckpointPath(semDir), []byte(line), 0o644)
+	return platform.WriteFileAtomic(path, []byte(line), 0o644)
 }
 
 // readCommitHandoff returns ok=false when no handoff exists. Unreadable or
 // malformed handoffs return an error and remain available for repair.
-func readCommitHandoff(semDir string) (commitHandoff, bool, error) {
-	raw, err := os.ReadFile(util.PreCommitCheckpointPath(semDir))
+func readCommitHandoff(path string) (commitHandoff, bool, error) {
+	raw, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return commitHandoff{}, false, nil
@@ -129,12 +141,12 @@ func readCommitHandoff(semDir string) (commitHandoff, bool, error) {
 	return h, true, nil
 }
 
-func removeCommitHandoff(semDir string) {
-	_ = os.Remove(util.PreCommitCheckpointPath(semDir))
+func removeCommitHandoff(path string) {
+	_ = os.Remove(path)
 }
 
 // promoteToReceipt persists a committed receipt before removing its handoff.
-func promoteToReceipt(semDir, sha string, h commitHandoff) (commitReceipt, error) {
+func promoteToReceipt(semDir, handoffPath, sha string, h commitHandoff) (commitReceipt, error) {
 	r := commitReceipt{CheckpointID: h.CheckpointID, CreatedAt: h.CreatedAt, CommitSHA: sha, Freeze: h.Freeze}
 	if err := os.MkdirAll(commitReceiptsDir(semDir), 0o755); err != nil {
 		return r, err
@@ -146,7 +158,7 @@ func promoteToReceipt(semDir, sha string, h commitHandoff) (commitReceipt, error
 	if err := platform.WriteFileAtomic(filepath.Join(commitReceiptsDir(semDir), sha+".json"), data, 0o644); err != nil {
 		return r, err
 	}
-	removeCommitHandoff(semDir)
+	removeCommitHandoff(handoffPath)
 	return r, nil
 }
 

@@ -1,6 +1,7 @@
 package git
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -24,6 +25,60 @@ func (r *Repo) HeadCommitHash(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("empty HEAD sha")
 	}
 	return sha, nil
+}
+
+// GitDirAndHead returns the worktree's absolute git directory and its HEAD
+// commit, or "" for HEAD on an unborn branch, with one git process.
+func (r *Repo) GitDirAndHead(ctx context.Context) (gitDir, head string, err error) {
+	out, err := r.gitCmd(ctx, "rev-parse", "--absolute-git-dir", "--verify", "--quiet", "HEAD").Output()
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if err != nil {
+		// Exit 1 with the git dir printed means HEAD does not exist yet.
+		if ee, ok := errors.AsType[*exec.ExitError](err); ok && ee.ExitCode() == 1 && len(lines) == 1 && lines[0] != "" {
+			return lines[0], "", nil
+		}
+		return "", "", fmt.Errorf("git rev-parse --absolute-git-dir HEAD failed: %w", err)
+	}
+	if len(lines) != 2 || lines[0] == "" || lines[1] == "" {
+		return "", "", fmt.Errorf("unexpected git rev-parse output %q", out)
+	}
+	return lines[0], lines[1], nil
+}
+
+// GitDir returns the absolute git directory of the current worktree.
+func (r *Repo) GitDir(ctx context.Context) (string, error) {
+	out, err := r.gitCmd(ctx, "rev-parse", "--absolute-git-dir").Output()
+	if err != nil {
+		return "", fmt.Errorf("git rev-parse --absolute-git-dir failed: %w", err)
+	}
+	dir := strings.TrimSpace(string(out))
+	if dir == "" {
+		return "", fmt.Errorf("empty git dir")
+	}
+	return dir, nil
+}
+
+// MessageHasContent reports whether a commit message has text other than
+// comments and whitespace, using the repository's comment character.
+func (r *Repo) MessageHasContent(ctx context.Context, msg []byte) (bool, error) {
+	cmd := r.gitCmd(ctx, "stripspace", "--strip-comments")
+	cmd.Stdin = bytes.NewReader(msg)
+	out, err := cmd.Output()
+	if err != nil {
+		return false, fmt.Errorf("git stripspace failed: %w", err)
+	}
+	return len(bytes.TrimSpace(out)) > 0, nil
+}
+
+// AddTrailer sets trailer key to value in the commit message file at path,
+// replacing any existing trailers with that key.
+func (r *Repo) AddTrailer(ctx context.Context, path, key, value string) error {
+	cmd := r.gitCmd(ctx, "interpret-trailers", "--in-place",
+		"--where", "end", "--if-exists", "replace", "--trailer", key+": "+value, path)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("git interpret-trailers failed: %w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
 }
 
 // StagedTree writes the index as a tree object and returns its hash.

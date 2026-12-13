@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/semanticash/cli/internal/git"
 	"github.com/semanticash/cli/internal/hooks"
 	"github.com/semanticash/cli/internal/store/blobs"
 	sqlstore "github.com/semanticash/cli/internal/store/sqlite"
@@ -161,161 +162,22 @@ func TestFormatDiagnosticsTrailer_EventsTouchedDifferentFiles(t *testing.T) {
 	}
 }
 
-func TestScanForTrailers(t *testing.T) {
-	tests := []struct {
-		name     string
-		text     string
-		wantCP   bool
-		wantAttr bool
-		wantDiag bool
-	}{
-		{
-			name:     "no trailers",
-			text:     "Fix bug in parser\n\nThis fixes a segfault.\n",
-			wantCP:   false,
-			wantAttr: false,
-			wantDiag: false,
-		},
-		{
-			name:     "checkpoint only",
-			text:     "Fix bug\n\nSemantica-Checkpoint: abc-123\n",
-			wantCP:   true,
-			wantAttr: false,
-			wantDiag: false,
-		},
-		{
-			name:     "attribution only",
-			text:     "Fix bug\n\nSemantica-Attribution: 40% claude_code (100/250 lines)\n",
-			wantCP:   false,
-			wantAttr: true,
-			wantDiag: false,
-		},
-		{
-			name:     "diagnostics only",
-			text:     "Fix bug\n\nSemantica-Diagnostics: 5 files, lines: 10 exact, 2 modified, 1 formatted\n",
-			wantCP:   false,
-			wantAttr: false,
-			wantDiag: true,
-		},
-		{
-			name:     "all three",
-			text:     "Fix bug\n\nSemantica-Checkpoint: abc-123\nSemantica-Attribution: 40% (100/250 lines)\nSemantica-Diagnostics: 5 files, lines: 10 exact, 0 modified, 0 formatted\n",
-			wantCP:   true,
-			wantAttr: true,
-			wantDiag: true,
-		},
-		{
-			name:     "with leading whitespace",
-			text:     "Fix bug\n\n  Semantica-Checkpoint: abc-123\n",
-			wantCP:   true,
-			wantAttr: false,
-			wantDiag: false,
-		},
-		{
-			name:     "with CRLF",
-			text:     "Fix bug\r\n\r\nSemantica-Checkpoint: abc-123\r\n",
-			wantCP:   true,
-			wantAttr: false,
-			wantDiag: false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			gotCP, gotAttr, gotDiag := scanForTrailers(tt.text)
-			if gotCP != tt.wantCP {
-				t.Errorf("checkpoint: got %v, want %v", gotCP, tt.wantCP)
-			}
-			if gotAttr != tt.wantAttr {
-				t.Errorf("attribution: got %v, want %v", gotAttr, tt.wantAttr)
-			}
-			if gotDiag != tt.wantDiag {
-				t.Errorf("diagnostics: got %v, want %v", gotDiag, tt.wantDiag)
-			}
-		})
-	}
-}
-
-// TestRun_FallbackDiagnosticsTrailer verifies that when checkpointID is set
-// but computeAttribution returns nil (e.g. no repository row in DB), the hook
-// appends "Semantica-Diagnostics: attribution unavailable" instead of silently
-// producing a checkpoint-only commit message.
-func TestRun_FallbackDiagnosticsTrailer(t *testing.T) {
-	dir := t.TempDir()
-
-	// Minimal git repo structure so OpenRepo succeeds.
-	if err := os.MkdirAll(filepath.Join(dir, ".git"), 0o755); err != nil {
-		t.Fatalf("mkdir .git: %v", err)
-	}
-
-	// Semantica enabled marker.
-	semDir := filepath.Join(dir, ".semantica")
-	if err := os.MkdirAll(semDir, 0o755); err != nil {
-		t.Fatalf("mkdir .semantica: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(semDir, "enabled"), nil, 0o644); err != nil {
-		t.Fatalf("write enabled: %v", err)
-	}
-
-	// Create the DB so sqlstore.Open succeeds, but do NOT insert a
-	// repository row - this forces GetRepositoryByRootPath to fail,
-	// which makes computeAttribution return nil.
+// The commit-msg hook no longer changes the message, in an enabled repo too.
+func TestRun_LeavesMessageUnchanged(t *testing.T) {
+	dir := initGitRepo(t)
 	ctx := context.Background()
-	dbPath := filepath.Join(semDir, "lineage.db")
-	h, err := sqlstore.Open(ctx, dbPath, sqlstore.OpenOptions{
-		BusyTimeout: 200 * time.Millisecond,
-		Synchronous: "NORMAL",
-	})
-	if err != nil {
-		t.Fatalf("sqlstore.Open: %v", err)
-	}
-	if err := sqlstore.Close(h); err != nil {
-		t.Fatalf("sqlstore.Close: %v", err)
-	}
+	enableSemantica(t, ctx, dir)
 
-	// Write the handoff file with a fake checkpoint ID.
-	handoffPath := filepath.Join(semDir, ".pre-commit-checkpoint")
-	if err := os.WriteFile(handoffPath, []byte("fake-checkpoint-id"), 0o644); err != nil {
-		t.Fatalf("write handoff: %v", err)
+	msgFile := filepath.Join(t.TempDir(), "COMMIT_EDITMSG")
+	const msg = "test commit\n"
+	if err := os.WriteFile(msgFile, []byte(msg), 0o644); err != nil {
+		t.Fatal(err)
 	}
-
-	// Write the commit message file.
-	msgFile := filepath.Join(dir, "COMMIT_EDITMSG")
-	if err := os.WriteFile(msgFile, []byte("test commit\n"), 0o644); err != nil {
-		t.Fatalf("write msg: %v", err)
-	}
-
-	// Empty hooks.NewRegistry() intentionally exercises the
-	// no-flushActiveSessions path; this test focuses on trailer
-	// formatting, not on per-session capture reconciliation.
-	svc := NewCommitMsgHookService(dir, hooks.NewRegistry())
-	if err := svc.Run(ctx, msgFile); err != nil {
+	if err := NewCommitMsgHookService(dir, hooks.NewRegistry()).Run(ctx, msgFile); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-
-	result, err := os.ReadFile(msgFile)
-	if err != nil {
-		t.Fatalf("read msg: %v", err)
-	}
-	text := string(result)
-
-	if !strings.Contains(text, "Semantica-Checkpoint: fake-checkpoint-id") {
-		t.Errorf("missing checkpoint trailer in:\n%s", text)
-	}
-	if !strings.Contains(text, "Semantica-Diagnostics: attribution unavailable") {
-		t.Errorf("missing fallback diagnostics trailer in:\n%s", text)
-	}
-	if strings.Contains(text, "Semantica-Attribution:") {
-		t.Errorf("unexpected attribution trailer in:\n%s", text)
-	}
-
-	// Verify activity.log captured the bailout reason.
-	logData, err := os.ReadFile(filepath.Join(semDir, "activity.log"))
-	if err != nil {
-		t.Fatalf("read activity.log: %v", err)
-	}
-	if !strings.Contains(string(logData), "commit-msg warning: get repository row failed:") {
-		t.Errorf("activity.log missing bailout warning, got:\n%s", logData)
+	if got, _ := os.ReadFile(msgFile); string(got) != msg {
+		t.Errorf("message changed to %q", got)
 	}
 }
 
@@ -492,12 +354,6 @@ func TestRun_CarryForwardTrailer(t *testing.T) {
 	// T=300_000: CP2 (current).
 	cp2ID := insertCP(300_000, []string{"edit.go", "create.go"})
 
-	// Write the handoff file with CP2's ID.
-	handoffPath := filepath.Join(semDir, ".pre-commit-checkpoint")
-	if err := os.WriteFile(handoffPath, []byte(cp2ID), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
 	if err := os.WriteFile(filepath.Join(dir, "edit.go"),
 		[]byte("package edit\nfunc Handle() {}\nfunc Process() {}\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -508,28 +364,19 @@ func TestRun_CarryForwardTrailer(t *testing.T) {
 	}
 	gitCmd("add", "edit.go", "create.go")
 
-	// Write the commit message file.
-	msgFile := filepath.Join(dir, "COMMIT_EDITMSG")
-	if err := os.WriteFile(msgFile, []byte("second commit\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
 	// Empty hooks.NewRegistry() intentionally bypasses
 	// flushActiveSessions; this test focuses on trailer rendering.
-	svc := NewCommitMsgHookService(dir, hooks.NewRegistry())
-	if err := svc.Run(ctx, msgFile); err != nil {
-		t.Fatalf("Run: %v", err)
-	}
-
-	result, err := os.ReadFile(msgFile)
+	repo, err := git.OpenRepo(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := string(result)
-
-	if !strings.Contains(text, "Semantica-Checkpoint: "+cp2ID) {
-		t.Errorf("missing checkpoint trailer in:\n%s", text)
+	svc := NewCommitMsgHookService(dir, hooks.NewRegistry())
+	res := svc.computeAttribution(ctx, h, repo, dir, semDir, cp2ID)
+	if res == nil {
+		t.Fatal("attribution unavailable")
 	}
+	text := strings.Join(formatAttributionTrailers(res.result, res.totalLines), "\n") +
+		"\n" + formatDiagnosticsTrailer(res)
 
 	if !strings.Contains(text, "Semantica-Attribution:") {
 		t.Errorf("missing attribution trailer in:\n%s", text)

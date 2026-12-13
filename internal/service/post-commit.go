@@ -42,11 +42,14 @@ func (s *PostCommitService) HandlePostCommit(ctx context.Context, repoPath strin
 		return &PostCommitResult{RepoRoot: repoRoot, Linked: false}, nil
 	}
 
-	// Print the attribution summary prepared by commit-msg.
-	printAttributionSummary(semDir)
+	handoffPath, err := commitHandoffPath(ctx, repo)
+	if err != nil {
+		util.AppendActivityLog(semDir, "post-commit warning: resolve handoff path failed: %v", err)
+		return &PostCommitResult{RepoRoot: repoRoot, Linked: false}, nil
+	}
 
 	// Leave malformed handoffs intact for repair.
-	handoff, ok, herr := readCommitHandoff(semDir)
+	handoff, ok, herr := readCommitHandoff(handoffPath)
 	if herr != nil {
 		util.AppendActivityLog(semDir, "post-commit warning: handoff corrupt (left intact): %v", herr)
 		return &PostCommitResult{RepoRoot: repoRoot, Linked: false}, nil
@@ -88,7 +91,7 @@ func (s *PostCommitService) HandlePostCommit(ctx context.Context, repoPath strin
 	}
 
 	// Persist the committed receipt before opening SQLite.
-	receipt, err := promoteToReceipt(semDir, sha, handoff)
+	receipt, err := promoteToReceipt(semDir, handoffPath, sha, handoff)
 	if err != nil {
 		util.AppendActivityLog(semDir, "post-commit warning: write receipt failed: %v", err)
 		return &PostCommitResult{RepoRoot: repoRoot, CommitHash: sha, CheckpointID: handoff.CheckpointID, Linked: false}, nil

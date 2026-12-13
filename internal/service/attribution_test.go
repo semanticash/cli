@@ -816,34 +816,6 @@ func TestFormatDiagnosticsTrailer(t *testing.T) {
 	}
 }
 
-func TestScanForTrailers_NewFormat(t *testing.T) {
-	msg := "Fix bug\n\nSemantica-Checkpoint: abc123\nSemantica-Attribution: 40% claude_code (100/250 lines)\nSemantica-Diagnostics: 5 files, lines: 80 exact, 15 modified, 5 formatted\n"
-	hasCP, hasAttr, hasDiag := scanForTrailers(msg)
-	if !hasCP {
-		t.Error("expected hasCheckpoint=true")
-	}
-	if !hasAttr {
-		t.Error("expected hasAttribution=true")
-	}
-	if !hasDiag {
-		t.Error("expected hasDiagnostics=true")
-	}
-}
-
-func TestScanForTrailers_OldFormatNotDetected(t *testing.T) {
-	msg := "Fix bug\n\nSemantica-Session: sess-123\nSemantica-AI: 73%\n"
-	hasCP, hasAttr, hasDiag := scanForTrailers(msg)
-	if hasCP {
-		t.Error("expected hasCheckpoint=false")
-	}
-	if hasAttr {
-		t.Error("expected hasAttribution=false (old AI trailer is not Attribution)")
-	}
-	if hasDiag {
-		t.Error("expected hasDiagnostics=false")
-	}
-}
-
 // createdCarryForwardCandidates tests.
 
 func TestCreatedCarryForwardCandidates(t *testing.T) {
