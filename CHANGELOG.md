@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Security
 
 - Secrets in nested tool data, step summaries and subagent prompts and results are now redacted before upload; earlier versions could upload them unredacted.
+- Local summary generation now runs only with agents whose tools can be fully disabled, and runs them with no tools, MCP servers or hooks.
 
 ## [0.7.2] - 2026-09-16
 

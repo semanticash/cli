@@ -231,13 +231,7 @@ AgentCrew subagent calls are captured at the parent boundary and, when discovery
 
 ### LLM-backed features
 
-Semantica can use Kiro CLI for playbook generation and other LLM-backed text features when `kiro-cli` is installed. The fallback chain tries Claude Code, Codex, Cursor, Gemini CLI, and GitHub Copilot CLI first, then runs:
-
-```bash
-kiro-cli chat --no-interactive
-```
-
-Kiro CLI authentication is managed by Kiro itself through a cached login or `KIRO_API_KEY`.
+Kiro CLI is not used for playbook generation or other LLM-backed text features. Those features run Claude Code with every tool disabled, and Kiro CLI has no option that disables every tool. Capture for Kiro CLI sessions is unchanged.
 
 ### Usage
 
