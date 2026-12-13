@@ -170,7 +170,7 @@ Each commit gets one trailer that links it to its Semantica checkpoint, even wit
 Semantica-Session: sx_01JF8Z3K4M5N6P7Q8R9S0T1V2W
 ```
 
-The trailer keeps the link when a commit is rebased, cherry-picked or squash-merged, and shows your team the tool is in use. Turn it off per repository with:
+The trailer stays with a commit when it is rebased, its ID stays in the message when commits are squash-merged, and it shows your team the tool is in use. Turn it off per repository with:
 
 ```bash
 semantica set trailers disabled    # commits still get a checkpoint

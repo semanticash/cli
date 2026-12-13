@@ -162,6 +162,81 @@ func TestFormatDiagnosticsTrailer_EventsTouchedDifferentFiles(t *testing.T) {
 	}
 }
 
+func TestScanForTrailers(t *testing.T) {
+	tests := []struct {
+		name     string
+		text     string
+		wantCP   bool
+		wantAttr bool
+		wantDiag bool
+	}{
+		{
+			name:     "no trailers",
+			text:     "Fix bug in parser\n\nThis fixes a segfault.\n",
+			wantCP:   false,
+			wantAttr: false,
+			wantDiag: false,
+		},
+		{
+			name:     "checkpoint only",
+			text:     "Fix bug\n\nSemantica-Checkpoint: abc-123\n",
+			wantCP:   true,
+			wantAttr: false,
+			wantDiag: false,
+		},
+		{
+			name:     "attribution only",
+			text:     "Fix bug\n\nSemantica-Attribution: 40% claude_code (100/250 lines)\n",
+			wantCP:   false,
+			wantAttr: true,
+			wantDiag: false,
+		},
+		{
+			name:     "diagnostics only",
+			text:     "Fix bug\n\nSemantica-Diagnostics: 5 files, lines: 10 exact, 2 modified, 1 formatted\n",
+			wantCP:   false,
+			wantAttr: false,
+			wantDiag: true,
+		},
+		{
+			name:     "all three",
+			text:     "Fix bug\n\nSemantica-Checkpoint: abc-123\nSemantica-Attribution: 40% (100/250 lines)\nSemantica-Diagnostics: 5 files, lines: 10 exact, 0 modified, 0 formatted\n",
+			wantCP:   true,
+			wantAttr: true,
+			wantDiag: true,
+		},
+		{
+			name:     "with leading whitespace",
+			text:     "Fix bug\n\n  Semantica-Checkpoint: abc-123\n",
+			wantCP:   true,
+			wantAttr: false,
+			wantDiag: false,
+		},
+		{
+			name:     "with CRLF",
+			text:     "Fix bug\r\n\r\nSemantica-Checkpoint: abc-123\r\n",
+			wantCP:   true,
+			wantAttr: false,
+			wantDiag: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gotCP, gotAttr, gotDiag := scanForTrailers(tt.text)
+			if gotCP != tt.wantCP {
+				t.Errorf("checkpoint: got %v, want %v", gotCP, tt.wantCP)
+			}
+			if gotAttr != tt.wantAttr {
+				t.Errorf("attribution: got %v, want %v", gotAttr, tt.wantAttr)
+			}
+			if gotDiag != tt.wantDiag {
+				t.Errorf("diagnostics: got %v, want %v", gotDiag, tt.wantDiag)
+			}
+		})
+	}
+}
+
 // The commit-msg hook no longer changes the message, in an enabled repo too.
 func TestRun_LeavesMessageUnchanged(t *testing.T) {
 	dir := initGitRepo(t)

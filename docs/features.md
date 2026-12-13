@@ -84,16 +84,16 @@ Each commit gets one trailer that links it to its Semantica checkpoint:
 Semantica-Session: sx_01JF8Z3K4M5N6P7Q8R9S0T1V2W
 ```
 
-The value is the commit's checkpoint ID: `sx_` followed by a ULID, so IDs sort by time and are easy to search for in history. The trailer is visible on purpose: it keeps the link when a commit is rebased, cherry-picked or squash-merged, and it shows your team the tool is in use.
+The value is the commit's checkpoint ID: `sx_` followed by a ULID, so IDs sort by time and are easy to search for in history. The trailer is visible on purpose: it stays with a commit when it is rebased, its ID stays in the message when commits are squash-merged, and it shows your team the tool is in use.
 
 ### How it works
 
 The `prepare-commit-msg` hook creates the checkpoint ID, adds the trailer and records the staged tree for `post-commit`, which links the commit to its checkpoint. Git runs `prepare-commit-msg` even with `git commit --no-verify`, so those commits are linked too. The hook does no diff or database work.
 
 - **Amend** keeps the commit's existing ID.
-- **Reused messages** (`git commit -c` or `-C <commit>`) get a new ID, so two commits never share one.
+- **Every other commit** gets a new ID, so two commits never share one. This includes messages reused with `git commit -c`, `-C <commit>` or `-F`, cherry-picks and `git merge --squash`. A message's existing `Semantica-Session` trailer is replaced, and the squashed commits' lines, which Git indents in the message body, are left as they are.
+- **Rebase** keeps each commit's ID. The rewritten commit is not linked to the checkpoint yet; the checkpoint stays linked to the original commit.
 - **Merge commits** get no trailer.
-- **Existing trailers** in the message are left as they are.
 
 ### Turning it off
 

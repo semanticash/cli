@@ -53,12 +53,18 @@ func (s *PrepareCommitMsgService) Run(ctx context.Context, repoPath, msgFile, so
 		return nil
 	}
 
-	// git passes the literal "HEAD" for --amend; -c/-C <commit> pass the
-	// commit as typed, and that copied message gets a new ID. git gives
+	// Only an amend keeps the message's ID: git passes source "commit" with the
+	// literal "HEAD". Every other message (-m, -F, -c/-C <commit>, squash, a
+	// template) gets a new ID, so two commits never share one. git gives
 	// `commit -C HEAD` the same arguments as --amend, so it keeps the ID.
-	id := sessionTrailerID(string(msg))
-	copied := id != "" && source == "commit" && fromCommit != "HEAD"
-	keep := id != "" && !copied
+	existing := sessionTrailerID(string(msg))
+	if existing != "" && isRebasing(gitDir) {
+		// A rebased commit keeps its ID and gets no handoff; linking the
+		// rewritten commit is left to rewrite handling.
+		return nil
+	}
+	keep := existing != "" && source == "commit" && fromCommit == "HEAD"
+	id := existing
 	if !keep {
 		id = newSessionID(s.now())
 	}
@@ -70,7 +76,7 @@ func (s *PrepareCommitMsgService) Run(ctx context.Context, repoPath, msgFile, so
 				return nil
 			}
 		}
-	} else if copied {
+	} else if existing != "" && !keep {
 		if err := os.WriteFile(msgFile, []byte(removeSessionTrailers(string(msg))), 0o644); err != nil {
 			util.AppendActivityLog(semDir, "prepare-commit-msg warning: remove copied trailer failed: %v", err)
 			return nil
@@ -87,6 +93,13 @@ func (s *PrepareCommitMsgService) Run(ctx context.Context, repoPath, msgFile, so
 		util.AppendActivityLog(semDir, "prepare-commit-msg warning: write handoff failed: %v", err)
 	}
 	return nil
+}
+
+// isRebasing reports whether a rebase that replays commits through the
+// sequencer (the default backend and rebase -i) is in progress.
+func isRebasing(gitDir string) bool {
+	fi, err := os.Stat(filepath.Join(gitDir, "rebase-merge"))
+	return err == nil && fi.IsDir()
 }
 
 // addSessionTrailer sets the session trailer in the message file. When the
@@ -108,10 +121,13 @@ func addSessionTrailer(ctx context.Context, repo *git.Repo, msgFile string, msg 
 	return repo.AddTrailer(ctx, msgFile, SessionTrailerKey, id)
 }
 
-// sessionTrailerID returns the ID of the last session trailer in msg, or "".
+// sessionTrailerID returns the ID of the last session trailer in msg's
+// trailer block, or "".
 func sessionTrailerID(msg string) string {
+	lines := strings.Split(msg, "\n")
+	start, end := trailerBlock(lines)
 	id := ""
-	for _, line := range strings.Split(msg, "\n") {
+	for _, line := range lines[start:end] {
 		if v, ok := sessionTrailerValue(line); ok {
 			id = v
 		}
@@ -119,20 +135,63 @@ func sessionTrailerID(msg string) string {
 	return id
 }
 
-// removeSessionTrailers drops every session trailer line from msg.
+// removeSessionTrailers drops the session trailers from msg's trailer block.
+// Other lines, including indented body text, are kept.
 func removeSessionTrailers(msg string) string {
 	lines := strings.Split(msg, "\n")
-	kept := lines[:0]
-	for _, line := range lines {
-		if _, ok := sessionTrailerValue(line); !ok {
-			kept = append(kept, line)
+	start, end := trailerBlock(lines)
+	kept := make([]string, 0, len(lines))
+	for i, line := range lines {
+		if i >= start && i < end {
+			if _, ok := sessionTrailerValue(line); ok {
+				continue
+			}
 		}
+		kept = append(kept, line)
 	}
 	return strings.Join(kept, "\n")
 }
 
+// scissorsLine ends the part of a commit message git keeps (commit -v).
+const scissorsLine = "------------------------ >8 ------------------------"
+
+// trailerBlock returns the line range [start, end) of the message's last
+// paragraph, where git looks for trailers. Text after a scissors line and
+// trailing blank or "#" comment lines are ignored. A message with a single
+// paragraph has no trailer block.
+func trailerBlock(lines []string) (int, int) {
+	skip := func(line string) bool {
+		t := strings.TrimRight(line, "\r")
+		return strings.TrimSpace(t) == "" || strings.HasPrefix(t, "#")
+	}
+	end := len(lines)
+	for i, line := range lines {
+		if strings.HasSuffix(strings.TrimRight(line, "\r"), scissorsLine) {
+			end = i
+			break
+		}
+	}
+	for end > 0 && skip(lines[end-1]) {
+		end--
+	}
+	start := end
+	for start > 0 && !skip(lines[start-1]) {
+		start--
+	}
+	first := 0
+	for first < end && skip(lines[first]) {
+		first++
+	}
+	if start <= first {
+		return 0, 0
+	}
+	return start, end
+}
+
+// sessionTrailerValue parses a session trailer line. A trailer starts at
+// column 0; indented text is a message body line, never a trailer.
 func sessionTrailerValue(line string) (string, bool) {
-	rest, ok := strings.CutPrefix(strings.TrimSpace(line), SessionTrailerKey+":")
+	rest, ok := strings.CutPrefix(strings.TrimRight(line, "\r"), SessionTrailerKey+":")
 	if !ok {
 		return "", false
 	}

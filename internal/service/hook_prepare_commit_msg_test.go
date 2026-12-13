@@ -94,16 +94,60 @@ func TestPrepareCommitMsg_AddsOneTrailerAndHandoff(t *testing.T) {
 	}
 }
 
-// A second run, as after a retried commit, keeps the trailer it finds.
-func TestPrepareCommitMsg_ExistingTrailerKept(t *testing.T) {
-	const id = "sx_01JF0000000000000000000000"
-	msg := "Add a\n\n" + SessionTrailerKey + ": " + id + "\n"
-	dir, msgFile := setupPrepareRepo(t, msg)
-	if out := runPrepare(t, dir, msgFile, "message", ""); out != msg {
-		t.Errorf("message changed: %q", out)
+// Only an amend keeps an ID; a -F message that already has a trailer, such as
+// one saved from another commit, gets a new ID in place of the old one.
+func TestPrepareCommitMsg_ExistingTrailerReplaced(t *testing.T) {
+	const old = "sx_01JF0000000000000000000000"
+	dir, msgFile := setupPrepareRepo(t, "Add a\n\n"+SessionTrailerKey+": "+old+"\n")
+	out := runPrepare(t, dir, msgFile, "message", "")
+	ids := sessionTrailers(out)
+	if len(ids) != 1 || ids[0] == old || out != "Add a\n\n"+SessionTrailerKey+": "+ids[0]+"\n" {
+		t.Fatalf("message = %q, want one new trailer", out)
 	}
-	if h, ok := handoffID(t, dir); !ok || h.CheckpointID != id {
-		t.Errorf("handoff = %+v, want existing id %s", h, id)
+	if h, ok := handoffID(t, dir); !ok || h.CheckpointID != ids[0] {
+		t.Errorf("handoff = %+v, want %s", h, ids[0])
+	}
+}
+
+// A squash message lists the squashed commits indented, trailers included.
+// Those lines are body text: the commit gets a new ID and they stay as written.
+func TestPrepareCommitMsg_SquashGetsNewID(t *testing.T) {
+	const a, b = "sx_01JF00000000000000000000AA", "sx_01JF00000000000000000000BB"
+	body := "Squashed commit of the following:\n\ncommit 1111\nAuthor: a <a@b>\n\n    add c\n\n    " +
+		SessionTrailerKey + ": " + b + "\n\ncommit 2222\nAuthor: a <a@b>\n\n    add b\n\n    " +
+		SessionTrailerKey + ": " + a + "\n"
+	dir, msgFile := setupPrepareRepo(t, body)
+	out := runPrepare(t, dir, msgFile, "squash", "")
+	ids := sessionTrailers(out)
+	if len(ids) != 1 || ids[0] == a || ids[0] == b {
+		t.Fatalf("trailers = %v, want one new ID in %q", ids, out)
+	}
+	if !strings.HasPrefix(out, body) {
+		t.Errorf("squashed commit lines changed: %q", out)
+	}
+	if h, ok := handoffID(t, dir); !ok || h.CheckpointID != ids[0] {
+		t.Errorf("handoff = %+v, want %s", h, ids[0])
+	}
+}
+
+func TestSessionTrailerID_OnlyTrailerBlock(t *testing.T) {
+	const id = "sx_01JF0000000000000000000003"
+	tests := []struct{ name, msg, want string }{
+		{"trailer block", "Subject\n\nBody\n\n" + SessionTrailerKey + ": " + id + "\n", id},
+		{"indented", "Subject\n\n    " + SessionTrailerKey + ": " + id + "\n", ""},
+		{"in body paragraph", "Subject\n\n" + SessionTrailerKey + ": " + id + "\n\nMore text\n", ""},
+		{"subject only", SessionTrailerKey + ": " + id + "\n", ""},
+		{"before comments", "Subject\n\n" + SessionTrailerKey + ": " + id + "\n\n# Please enter\n", id},
+		{"CRLF", "Subject\r\n\r\n" + SessionTrailerKey + ": " + id + "\r\n", id},
+	}
+	for _, tt := range tests {
+		if got := sessionTrailerID(tt.msg); got != tt.want {
+			t.Errorf("%s: got %q, want %q", tt.name, got, tt.want)
+		}
+	}
+	indented := "Subject\n\n    " + SessionTrailerKey + ": " + id + "\n"
+	if got := removeSessionTrailers(indented); got != indented {
+		t.Errorf("removeSessionTrailers changed indented body: %q", got)
 	}
 }
 
@@ -214,9 +258,10 @@ func TestPrepareCommitMsg_CRLFMessageGetsOneTrailer(t *testing.T) {
 	if ids := sessionTrailers(out); len(ids) != 1 {
 		t.Fatalf("trailers = %q in %q, want one", ids, out)
 	}
-	// A second run finds the trailer and adds none.
-	if again := runPrepare(t, dir, msgFile, "message", ""); again != out {
-		t.Errorf("second run changed message: %q", again)
+	// A second run replaces the trailer rather than adding another.
+	again := runPrepare(t, dir, msgFile, "message", "")
+	if ids := sessionTrailers(again); len(ids) != 1 || !strings.HasPrefix(again, "Add a\r\n\r\nBody line.\r\n") {
+		t.Errorf("second run = %q, want the body and one trailer", again)
 	}
 }
 

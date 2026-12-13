@@ -155,6 +155,92 @@ func TestMergeCommitGetsNoTrailer(t *testing.T) {
 	}
 }
 
+// A squash message lists the squashed commits indented, their trailers
+// included. The squash commit gets its own ID and those lines stay as body text.
+func TestSquashMergeGetsNewSessionID(t *testing.T) {
+	dir, env := initGitRepo(t)
+	enableRepo(t, env, dir)
+	base := strings.TrimSpace(runGit(t, env, dir, "branch", "--show-current"))
+
+	runGit(t, env, dir, "checkout", "-b", "feat")
+	commitFile(t, env, dir, "b.txt", "b\n", "add b")
+	idB := oneSessionID(t, env, dir)
+	commitFile(t, env, dir, "c.txt", "c\n", "add c")
+	idC := oneSessionID(t, env, dir)
+	runGit(t, env, dir, "checkout", base)
+	runGit(t, env, dir, "merge", "--squash", "feat")
+	runGit(t, env, dir, "commit", "--no-edit")
+
+	id := oneSessionID(t, env, dir)
+	if id == idB || id == idC {
+		t.Fatalf("squash commit reused session id %s", id)
+	}
+	body := runGit(t, env, dir, "log", "-1", "--format=%B")
+	for _, old := range []string{idB, idC} {
+		if !strings.Contains(body, "    Semantica-Session: "+old+"\n") {
+			t.Errorf("squashed commit line for %s missing or changed:\n%s", old, body)
+		}
+	}
+	if got := checkpointForCommit(t, env, dir, head(t, env, dir)); got != id {
+		t.Errorf("squash commit checkpoint = %q, want %s", got, id)
+	}
+}
+
+// git runs prepare-commit-msg for cherry-pick with source "message", so the
+// copy gets its own ID and checkpoint and the original keeps its own.
+func TestCherryPickGetsNewSessionID(t *testing.T) {
+	dir, env := initGitRepo(t)
+	enableRepo(t, env, dir)
+	base := strings.TrimSpace(runGit(t, env, dir, "branch", "--show-current"))
+
+	runGit(t, env, dir, "checkout", "-b", "feat")
+	orig := commitFile(t, env, dir, "b.txt", "b\n", "add b")
+	id := oneSessionID(t, env, dir)
+	runGit(t, env, dir, "checkout", base)
+	runGit(t, env, dir, "cherry-pick", orig)
+
+	picked := oneSessionID(t, env, dir)
+	if picked == id {
+		t.Fatalf("cherry-pick reused session id %s", id)
+	}
+	if got := checkpointForCommit(t, env, dir, head(t, env, dir)); got != picked {
+		t.Errorf("cherry-picked commit checkpoint = %q, want %s", got, picked)
+	}
+	if got := checkpointForCommit(t, env, dir, orig); got != id {
+		t.Errorf("original commit checkpoint = %q, want %s", got, id)
+	}
+}
+
+// A rebase keeps each commit's ID and writes no handoff, so post-commit links
+// nothing to the rewritten commit; the checkpoint stays on the original.
+func TestRebaseKeepsSessionIDUnlinked(t *testing.T) {
+	dir, env := initGitRepo(t)
+	enableRepo(t, env, dir)
+	base := strings.TrimSpace(runGit(t, env, dir, "branch", "--show-current"))
+
+	runGit(t, env, dir, "checkout", "-b", "feat")
+	orig := commitFile(t, env, dir, "b.txt", "b\n", "add b")
+	id := oneSessionID(t, env, dir)
+	runGit(t, env, dir, "checkout", base)
+	commitFile(t, env, dir, "m.txt", "m\n", "main change")
+	runGit(t, env, dir, "checkout", "feat")
+	runGit(t, env, dir, "rebase", base)
+
+	rebased := head(t, env, dir)
+	if rebased == orig {
+		t.Fatal("rebase did not rewrite the commit")
+	}
+	if got := oneSessionID(t, env, dir); got != id {
+		t.Errorf("rebased commit id = %s, want %s", got, id)
+	}
+	if got := checkpointForCommit(t, env, dir, rebased); got != "" {
+		t.Errorf("rebased commit linked to checkpoint %s, want none", got)
+	}
+	if got := checkpointForCommit(t, env, dir, orig); got != id {
+		t.Errorf("original commit checkpoint = %q, want %s", got, id)
+	}
+}
+
 // The editor sees the trailer below the subject line, not inside it.
 func TestEditorCommitKeepsSubjectSeparate(t *testing.T) {
 	dir, env := initGitRepo(t)

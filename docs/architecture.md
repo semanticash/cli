@@ -78,8 +78,11 @@ with the ID, timestamp, staged tree and current `HEAD`. The handoff lives in the
 worktree's git directory (`git rev-parse --git-dir`), so commits in different
 worktrees never share one. Git runs this hook even with `git commit --no-verify`.
 
-An amend keeps the message's existing ID; a message reused with `-c` or
-`-C <commit>` gets a new one; merge commits are skipped. With the `trailers`
+Only an amend keeps the message's existing ID; every other commit, including
+`-c`/`-C <commit>`, cherry-pick and `merge --squash`, gets a new one. Only
+column-0 lines in the message's last paragraph count as trailers, so the
+indented messages of squashed commits are never read. During a rebase the ID
+is kept and no handoff is written. Merge commits are skipped. With the `trailers`
 setting disabled, the handoff is still written but no trailer is added. The hook
 does no diff or database work, and internal failures are logged without
 rejecting the commit.

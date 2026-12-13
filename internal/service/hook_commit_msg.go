@@ -325,6 +325,23 @@ func flushActiveSessions(ctx context.Context, registry *hooks.Registry) {
 	}
 }
 
+// scanForTrailers scans the commit message line-by-line for existing
+// Semantica trailers, tolerating leading/trailing whitespace and \r\n.
+func scanForTrailers(text string) (hasCheckpoint, hasAttribution, hasDiagnostics bool) {
+	for _, line := range strings.Split(text, "\n") {
+		trimmed := strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(trimmed, "Semantica-Checkpoint:"):
+			hasCheckpoint = true
+		case strings.HasPrefix(trimmed, "Semantica-Attribution:"):
+			hasAttribution = true
+		case strings.HasPrefix(trimmed, "Semantica-Diagnostics:"):
+			hasDiagnostics = true
+		}
+	}
+	return
+}
+
 // writeAttributionSummary writes a one-line summary payload for post-commit to
 // display. Best-effort - it never blocks the commit.
 func writeAttributionSummary(semDir string, cr *commitAttrResult) {
