@@ -61,8 +61,7 @@ func DeriveUploadHash(blob []byte, kind string, repoRoot string) (uploadHash str
 func redactPrompt(blob []byte) ([]byte, error) {
 	redacted, err := redact.Bytes(blob)
 	if err != nil {
-		slog.Warn("provenance: redaction failed", "kind", "prompt", "reason", "apply", "err", err)
-		return nil, fmt.Errorf("redact prompt: %w", err)
+		return nil, redactFailure("prompt", "", "apply", err)
 	}
 	return redacted, nil
 }
@@ -360,8 +359,7 @@ func redactToolDelta(blob []byte, _ string) ([]byte, error) {
 		}
 		redacted, err := redact.String(delta.ToolUses[i].CommandSummary)
 		if err != nil {
-			slog.Warn("provenance: redaction failed", "kind", "tool_delta", "reason", "apply", "field", "command_summary", "err", err)
-			return nil, fmt.Errorf("redact tool_delta: command_summary: %w", err)
+			return nil, redactFailure("tool_delta", fmt.Sprintf("tool_uses[%d].command_summary", i), "apply", err)
 		}
 		delta.ToolUses[i].CommandSummary = redacted
 	}
