@@ -99,7 +99,7 @@ func (s *StatusService) Status(ctx context.Context, in StatusInput) (*StatusResu
 	if err != nil {
 		return nil, err
 	}
-	repoRoot := repo.Root()
+	repoRoot := repo.StoreRoot()
 
 	semDir := filepath.Join(repoRoot, ".semantica")
 	dbPath := filepath.Join(semDir, "lineage.db")

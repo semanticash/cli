@@ -324,7 +324,7 @@ func RePushAttribution(ctx context.Context, repoRoot, commitHash, checkpointID s
 		return
 	}
 
-	semDir := filepath.Join(repo.Root(), ".semantica")
+	semDir := repo.StoreDir()
 	dbPath := filepath.Join(semDir, "lineage.db")
 	h, err := sqlstore.Open(ctx, dbPath, sqlstore.DefaultOpenOptions())
 	if err != nil {

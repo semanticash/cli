@@ -178,7 +178,7 @@ func (s *TidyService) tidyRepo(ctx context.Context, in TidyInput, result *TidyRe
 	if err != nil {
 		return "", nil // not a git repo - skip repo-level cleanup
 	}
-	repoRoot := repo.Root()
+	repoRoot := repo.StoreRoot()
 
 	semDir := filepath.Join(repoRoot, ".semantica")
 	dbPath := filepath.Join(semDir, "lineage.db")

@@ -54,7 +54,7 @@ func (s *ShowService) ShowCheckpoint(ctx context.Context, in ShowCheckpointInput
 	if err != nil {
 		return nil, err
 	}
-	repoRoot := repo.Root()
+	repoRoot := repo.StoreRoot()
 
 	semDir := filepath.Join(repoRoot, ".semantica")
 	dbPath := filepath.Join(semDir, "lineage.db")

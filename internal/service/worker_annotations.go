@@ -49,7 +49,7 @@ func detectCommitAnnotations(ctx context.Context, repo *git.Repo, h *sqlstore.Ha
 		return nil
 	}
 
-	repoRoot := repo.Root()
+	repoRoot := repo.StoreRoot()
 	bs, err := blobs.NewStore(filepath.Join(repoRoot, ".semantica", "objects"))
 	if err != nil {
 		return nil

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/semanticash/cli/internal/git"
 	"github.com/semanticash/cli/internal/platform"
 )
 
@@ -285,6 +286,34 @@ func PathBelongsToRepo(path, repoRoot string) bool {
 		prefix += "/"
 	}
 	return strings.HasPrefix(cp, prefix)
+}
+
+// PathInRepoOrWorktree reports whether path is inside repoRoot or inside a
+// linked worktree whose store root is repoRoot. Event routing uses it so edits
+// made in any worktree reach the repository's store; the path itself is kept.
+func PathInRepoOrWorktree(path, repoRoot string) bool {
+	if PathBelongsToRepo(path, repoRoot) {
+		return true
+	}
+	sr := worktreeStoreRoot(path)
+	return sr != "" && platform.NormalizePathForCompare(sr) == platform.NormalizePathForCompare(canonicalBestEffort(repoRoot))
+}
+
+// worktreeStoreRoot returns the store root of the linked worktree containing
+// path, or "" when path is not inside a linked worktree with another store.
+func worktreeStoreRoot(path string) string {
+	if !platform.LooksAbsolutePath(path) {
+		return ""
+	}
+	root, err := git.FindRoot(path)
+	if err != nil {
+		return ""
+	}
+	sr, err := git.StoreRoot(root)
+	if err != nil || sr == root {
+		return ""
+	}
+	return sr
 }
 
 // canonicalBestEffort resolves symlinks for the longest existing ancestor of

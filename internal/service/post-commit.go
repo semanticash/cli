@@ -32,9 +32,9 @@ func (s *PostCommitService) HandlePostCommit(ctx context.Context, repoPath strin
 	if err != nil {
 		return nil, err
 	}
-	repoRoot := repo.Root()
+	repoRoot := repo.StoreRoot()
 
-	semDir := filepath.Join(repoRoot, ".semantica")
+	semDir := repo.StoreDir()
 	dbPath := filepath.Join(semDir, "lineage.db")
 
 	// Disabled repositories are a no-op.

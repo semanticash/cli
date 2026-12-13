@@ -314,7 +314,7 @@ func TestBuildSemanticaHookScript_PreCommit(t *testing.T) {
 	if !strings.Contains(script, semanticaHookMarker) {
 		t.Error("missing hook marker")
 	}
-	if !strings.Contains(script, `[ -f "$REPO_ROOT/.semantica/enabled" ] || exit 0`) {
+	if !strings.Contains(script, hookEnabledGate) {
 		t.Error("missing marker file gate")
 	}
 	if !strings.Contains(script, "semantica hook pre-commit") {
@@ -363,7 +363,7 @@ func TestBuildSemanticaHookWrapperScript(t *testing.T) {
 	if !strings.Contains(script, "pre-commit.user.123") {
 		t.Error("missing user hook reference")
 	}
-	if !strings.Contains(script, `[ -f "$REPO_ROOT/.semantica/enabled" ] || exit 0`) {
+	if !strings.Contains(script, hookEnabledGate) {
 		t.Error("missing marker file gate")
 	}
 }

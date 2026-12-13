@@ -15,7 +15,8 @@ import (
 )
 
 type Repo struct {
-	root string
+	root      string
+	storeRoot string
 }
 
 // cleanGitOutput strips Windows \r\n line endings from git command output.
@@ -48,12 +49,29 @@ func OpenRepo(repoPath string) (*Repo, error) {
 
 	root, err := findGitRoot(start)
 	if err != nil {
+		// A bare repository's git folder is the store root of its worktrees.
+		if bare, ok := bareGitDir(start); ok {
+			return &Repo{root: bare, storeRoot: bare}, nil
+		}
 		return nil, err
 	}
-	return &Repo{root: root}, nil
+	return &Repo{root: root, storeRoot: storeRootFor(root)}, nil
 }
 
+// Root returns the working tree root, where git commands run.
 func (r *Repo) Root() string { return r.root }
+
+// StoreRoot returns the path that identifies the repository: the main working
+// tree for every linked worktree (see StoreRoot).
+func (r *Repo) StoreRoot() string {
+	if r.storeRoot == "" {
+		return r.root
+	}
+	return r.storeRoot
+}
+
+// StoreDir returns the repository's .semantica folder.
+func (r *Repo) StoreDir() string { return filepath.Join(r.StoreRoot(), StoreDirName) }
 
 // gitCmd creates a git command configured for this repo. On Windows,
 // suppresses console window allocation for detached worker processes.

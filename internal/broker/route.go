@@ -57,6 +57,9 @@ func RouteEvents(events []RawEvent, repos []RegisteredRepo) []RepoMatch {
 					bestLen = len(entry.prefix)
 				}
 			}
+			if bestCP == "" {
+				bestCP = worktreeOwner(fp, repos)
+			}
 			if bestCP != "" {
 				repoSet[bestCP] = true
 			}
@@ -125,7 +128,32 @@ func DeepestActiveRepo(dir string, repos []RegisteredRepo) *RegisteredRepo {
 			bestLen = len(repos[i].CanonicalPath)
 		}
 	}
+	if best == nil {
+		if cp := worktreeOwner(dir, repos); cp != "" {
+			for i := range repos {
+				if repos[i].Active && repos[i].CanonicalPath == cp {
+					return &repos[i]
+				}
+			}
+		}
+	}
 	return best
+}
+
+// worktreeOwner returns the canonical path of the active repository whose
+// linked worktree contains path, or "".
+func worktreeOwner(path string, repos []RegisteredRepo) string {
+	sr := worktreeStoreRoot(path)
+	if sr == "" {
+		return ""
+	}
+	want := platform.NormalizePathForCompare(sr)
+	for _, r := range repos {
+		if r.Active && platform.NormalizePathForCompare(canonicalBestEffort(r.CanonicalPath)) == want {
+			return r.CanonicalPath
+		}
+	}
+	return ""
 }
 
 // ExtractFilePaths parses the tool_uses JSON and returns all unique absolute

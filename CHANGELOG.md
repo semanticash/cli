@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 - Semantica no longer installs `pre-commit` or `commit-msg` hooks, and no longer prints an attribution summary after `git commit`.
 
+### Fixed
+
+- Commits in linked worktrees and in worktrees of a bare repository are now recorded in the repository's store, and agent edits made in those worktrees are routed to it. `semantica enable` inside a worktree enables the main repository instead of creating a second store.
+
 ### Security
 
 - Secrets in nested tool data, step summaries and subagent prompts and results are now redacted before upload; earlier versions could upload them unredacted.

@@ -92,7 +92,7 @@ func (s *SessionService) ListSessions(ctx context.Context, in SessionListInput) 
 	if err != nil {
 		return nil, err
 	}
-	repoRoot := repo.Root()
+	repoRoot := repo.StoreRoot()
 
 	semDir := filepath.Join(repoRoot, ".semantica")
 	dbPath := filepath.Join(semDir, "lineage.db")
@@ -254,7 +254,7 @@ func (s *SessionService) GetSession(ctx context.Context, in SessionDetailInput) 
 	if err != nil {
 		return nil, err
 	}
-	repoRoot := repo.Root()
+	repoRoot := repo.StoreRoot()
 
 	semDir := filepath.Join(repoRoot, ".semantica")
 	dbPath := filepath.Join(semDir, "lineage.db")

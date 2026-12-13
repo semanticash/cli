@@ -52,7 +52,7 @@ func (s *CheckpointService) Create(ctx context.Context, in CreateCheckpointInput
 	if err != nil {
 		return nil, err
 	}
-	repoRoot := repo.Root()
+	repoRoot := repo.StoreRoot()
 
 	// Ensure Semantica is enabled
 	semDir := filepath.Join(repoRoot, ".semantica")

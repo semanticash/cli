@@ -56,7 +56,7 @@ func WriteEventsToRepo(ctx context.Context, repoPath string, events []RawEvent, 
 		}
 		belongs := false
 		for _, path := range paths {
-			if PathBelongsToRepo(path, repoPath) {
+			if PathInRepoOrWorktree(path, repoPath) {
 				belongs = true
 				break
 			}
@@ -132,7 +132,7 @@ func WriteEventsToRepo(ctx context.Context, repoPath string, events []RawEvent, 
 				origin = ev.SourceProjectPath
 			}
 			var sourceRepoPath string
-			if origin != "" && !PathBelongsToRepo(origin, repoPath) {
+			if origin != "" && !PathInRepoOrWorktree(origin, repoPath) {
 				sourceRepoPath = origin
 			}
 

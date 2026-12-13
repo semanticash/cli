@@ -183,11 +183,11 @@ func (s *Service) Explain(ctx context.Context, in Input) (*Output, error) {
 		}, nil
 	}
 
-	if text := localProvenance(ctx, repo.Root(), hash); text != "" {
+	if text := localProvenance(ctx, repo.StoreRoot(), hash); text != "" {
 		return emitProvenance(text), nil
 	}
 
-	text, fallback := remoteProvenance(ctx, repo.Root(), hash)
+	text, fallback := remoteProvenance(ctx, repo.StoreRoot(), hash)
 	if text != "" {
 		return emitProvenance(text), nil
 	}

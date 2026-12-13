@@ -73,9 +73,11 @@ func (s *EnableService) Enable(ctx context.Context, opts EnableOptions) (*Enable
 		return nil, err
 	}
 
-	repoRoot := repo.Root()
+	// Inside a linked worktree this enables the main repository.
+	repoRoot := repo.StoreRoot()
+	configRoot := AgentConfigRoot(repo)
 
-	semDir := filepath.Join(repoRoot, ".semantica")
+	semDir := repo.StoreDir()
 	objectsDir := filepath.Join(semDir, "objects")
 	dbPath := filepath.Join(semDir, "lineage.db")
 
@@ -84,13 +86,13 @@ func (s *EnableService) Enable(ctx context.Context, opts EnableOptions) (*Enable
 			return nil, fmt.Errorf("semantica already enabled in this repo (db exists at %s). Use --force to reinitialize", dbPath)
 		}
 		if !opts.Force {
-			preExisting := SnapshotProviderConfigs(repoRoot)
-			installed, hookErr := installProviderHooks(ctx, s.registry, repoRoot, opts.Providers)
+			preExisting := SnapshotProviderConfigs(configRoot)
+			installed, hookErr := installProviderHooks(ctx, s.registry, configRoot, opts.Providers)
 			if hookErr != nil {
 				return nil, fmt.Errorf("install provider hooks: %w", hookErr)
 			}
 
-			if err := EnsureProviderGitignore(repoRoot, installed, preExisting); err != nil {
+			if err := EnsureProviderGitignore(configRoot, installed, preExisting); err != nil {
 				fmt.Fprintf(os.Stderr, "semantica: warning: failed to update .gitignore for providers: %v\n", err)
 			}
 
@@ -120,8 +122,8 @@ func (s *EnableService) Enable(ctx context.Context, opts EnableOptions) (*Enable
 		return nil, localErr
 	}
 
-	preExisting := SnapshotProviderConfigs(repoRoot)
-	installed, hookErr := installProviderHooks(ctx, s.registry, repoRoot, opts.Providers)
+	preExisting := SnapshotProviderConfigs(configRoot)
+	installed, hookErr := installProviderHooks(ctx, s.registry, configRoot, opts.Providers)
 	if hookErr != nil {
 		return nil, fmt.Errorf("install provider hooks: %w", hookErr)
 	}
@@ -135,7 +137,7 @@ func (s *EnableService) Enable(ctx context.Context, opts EnableOptions) (*Enable
 	}
 	result.Providers = installed
 
-	if err := EnsureProviderGitignore(repoRoot, installed, preExisting); err != nil {
+	if err := EnsureProviderGitignore(configRoot, installed, preExisting); err != nil {
 		fmt.Fprintf(os.Stderr, "semantica: warning: failed to update .gitignore for providers: %v\n", err)
 	}
 
@@ -337,8 +339,11 @@ func (s *EnableService) initLocalState(
 		}
 	}
 
-	if err := ensureSemanticaGitignore(repoRoot); err != nil {
-		fmt.Fprintf(os.Stderr, "semantica: warning: failed to update .gitignore: %v\n", err)
+	// A bare repository's store is inside its git folder, outside any working tree.
+	if repo.StoreRoot() == AgentConfigRoot(repo) {
+		if err := ensureSemanticaGitignore(repoRoot); err != nil {
+			fmt.Fprintf(os.Stderr, "semantica: warning: failed to update .gitignore: %v\n", err)
+		}
 	}
 
 	for _, hi := range gitHooks {
@@ -361,6 +366,15 @@ func (s *EnableService) initLocalState(
 var gitHooks = []git.HookInstallOptions{
 	{Name: "prepare-commit-msg", Subcommand: "prepare-commit-msg", PassArgs: true},
 	{Name: "post-commit", Subcommand: "post-commit"},
+}
+
+// AgentConfigRoot returns where per-repo agent config files go: the store
+// root, or the current worktree when the store root is a bare repository.
+func AgentConfigRoot(repo *git.Repo) string {
+	if _, err := os.Stat(filepath.Join(repo.StoreRoot(), ".git")); err == nil {
+		return repo.StoreRoot()
+	}
+	return repo.Root()
 }
 
 func ensureSemanticaGitignore(repoRoot string) error {

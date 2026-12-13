@@ -51,7 +51,7 @@ func (s *SuggestService) Suggest(ctx context.Context, in SuggestInput) (*Suggest
 	if err != nil {
 		return nil, err
 	}
-	repoRoot := repo.Root()
+	repoRoot := repo.StoreRoot()
 
 	// Get all uncommitted changes: staged, unstaged, and untracked.
 	diffBytes, err := repo.DiffAll(ctx)
