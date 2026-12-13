@@ -168,7 +168,7 @@ func (s *AttributionService) AttributeCommit(ctx context.Context, in Attribution
 	if err != nil {
 		return nil, err
 	}
-	repoRoot := repo.Root()
+	repoRoot := repo.StoreRoot()
 
 	semDir := filepath.Join(repoRoot, ".semantica")
 	dbPath := filepath.Join(semDir, "lineage.db")
@@ -577,7 +577,7 @@ func (s *AttributionService) Blame(ctx context.Context, in BlameInput) (*Attribu
 	if err != nil {
 		return nil, err
 	}
-	repoRoot := repo.Root()
+	repoRoot := repo.StoreRoot()
 
 	semDir := filepath.Join(repoRoot, ".semantica")
 	dbPath := filepath.Join(semDir, "lineage.db")

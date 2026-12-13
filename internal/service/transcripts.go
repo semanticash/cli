@@ -117,7 +117,7 @@ func (s *TranscriptService) TranscriptsForCheckpoint(ctx context.Context, in Tra
 	if err != nil {
 		return nil, err
 	}
-	repoRoot := repo.Root()
+	repoRoot := repo.StoreRoot()
 
 	semDir := filepath.Join(repoRoot, ".semantica")
 	dbPath := filepath.Join(semDir, "lineage.db")
@@ -387,7 +387,7 @@ func (s *TranscriptService) TranscriptsForSession(ctx context.Context, in Transc
 	if err != nil {
 		return nil, err
 	}
-	repoRoot := repo.Root()
+	repoRoot := repo.StoreRoot()
 
 	semDir := filepath.Join(repoRoot, ".semantica")
 	dbPath := filepath.Join(semDir, "lineage.db")
@@ -493,7 +493,7 @@ func (s *TranscriptService) Transcripts(ctx context.Context, in TranscriptsInput
 	if err != nil {
 		return nil, err
 	}
-	repoRoot := repo.Root()
+	repoRoot := repo.StoreRoot()
 
 	semDir := filepath.Join(repoRoot, ".semantica")
 	dbPath := filepath.Join(semDir, "lineage.db")

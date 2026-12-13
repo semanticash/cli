@@ -25,6 +25,8 @@ Known constraints and intentional scope boundaries. Feature-specific caveats are
 
 - Commit manifests contain the linked commit's tracked Git tree; untracked and ignored files are excluded. Workspace manifests, including manual and baseline checkpoints, also include untracked, non-ignored files.
 - Nested repositories are treated as separate ownership scopes - events are routed to the deepest matching repo root.
+- All worktrees of a repository share one store: the main working tree's `.semantica/`, or `.semantica/` inside the git folder of a bare repository.
+- In a linked worktree outside the main working tree, agent edits are recorded in the shared store, but attribution, tool-window snapshots and per-turn provenance packaging only cover the main working tree. The worktree of a repository whose main working tree keeps its git folder elsewhere (`--separate-git-dir`) gets its own store.
 - Commit-linked processing is serialized per repository. Transient failures retry with bounded backoff. A terminally failed queue head blocks later records until it is repaired and retried; `semantica doctor` reports the blocking record.
 - Without the optional launcher, processing retries due after the worker exits wait for the next commit or manual drain. Short capture-readiness retries keep the standalone worker alive during the 30-second grace period. Launcher installations add a 30-minute recovery interval.
 

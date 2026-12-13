@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
 
 	"github.com/semanticash/cli/internal/broker"
 	"github.com/semanticash/cli/internal/git"
@@ -37,9 +36,9 @@ func (s *DisableService) Disable(ctx context.Context, repoPath string) (*Disable
 	if err != nil {
 		return nil, err
 	}
-	repoRoot := repo.Root()
+	repoRoot := repo.StoreRoot()
 
-	semDir := filepath.Join(repoRoot, ".semantica")
+	semDir := repo.StoreDir()
 	if _, err := os.Stat(semDir); err != nil {
 		return nil, fmt.Errorf("semantica is not initialized in this repo. Run `semantica enable` first")
 	}
@@ -71,7 +70,7 @@ func (s *DisableService) Disable(ctx context.Context, repoPath string) (*Disable
 
 	// Uninstall repo-local provider hooks for this repo.
 	for _, p := range s.registry.List() {
-		if err := p.UninstallHooks(ctx, repoRoot); err != nil {
+		if err := p.UninstallHooks(ctx, AgentConfigRoot(repo)); err != nil {
 			fmt.Fprintf(os.Stderr, "semantica: warning: uninstall %s hooks: %v\n", p.Name(), err)
 		}
 	}

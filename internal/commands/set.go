@@ -2,7 +2,6 @@ package commands
 
 import (
 	"fmt"
-	"path/filepath"
 
 	"github.com/semanticash/cli/internal/auth"
 	"github.com/semanticash/cli/internal/git"
@@ -31,7 +30,7 @@ Examples:
 			if err != nil {
 				return err
 			}
-			semDir := filepath.Join(repo.Root(), ".semantica")
+			semDir := repo.StoreDir()
 
 			if !util.IsEnabled(semDir) {
 				return fmt.Errorf("semantica is not enabled. Run `semantica enable` first")
@@ -96,7 +95,7 @@ func newSetTrailersCmd(rootOpts *RootOptions) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			semDir := filepath.Join(repo.Root(), ".semantica")
+			semDir := repo.StoreDir()
 
 			if !util.IsEnabled(semDir) {
 				return fmt.Errorf("semantica is not enabled. Run `semantica enable` first")
@@ -139,7 +138,7 @@ func newSetAutoPlaybookCmd(rootOpts *RootOptions) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			semDir := filepath.Join(repo.Root(), ".semantica")
+			semDir := repo.StoreDir()
 
 			if !util.IsEnabled(semDir) {
 				return fmt.Errorf("semantica is not enabled. Run `semantica enable` first")

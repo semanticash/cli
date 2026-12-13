@@ -99,7 +99,7 @@ func runHandoffContinue(cmd *cobra.Command, repoPath, agentOverride string, prin
 	}
 	repoRoot := repo.Root()
 
-	bundlePath := filepath.Join(repoRoot, ".semantica", handoff.HandoffFilename)
+	bundlePath := filepath.Join(repo.StoreDir(), handoff.HandoffFilename)
 	body, err := os.ReadFile(bundlePath)
 	if errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("%w at %s; run `semantica handoff --write` first",

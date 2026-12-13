@@ -215,19 +215,17 @@ func (s *Service) Write(ctx context.Context, in Input) (*Result, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open repo: %w", err)
 	}
-	repoRoot := repo.Root()
-
 	now := in.Now
 	if now.IsZero() {
 		now = time.Now()
 	}
 
-	body, providerSessionID, providerHookName, err := assembleBundleForRepo(ctx, repoRoot, now, strings.TrimSpace(in.From))
+	body, providerSessionID, providerHookName, err := assembleBundleForRepo(ctx, repo.Root(), repo.StoreRoot(), now, strings.TrimSpace(in.From))
 	if err != nil {
 		return nil, err
 	}
 
-	semDir := filepath.Join(repoRoot, ".semantica")
+	semDir := repo.StoreDir()
 	if err := os.MkdirAll(semDir, 0o755); err != nil {
 		return nil, fmt.Errorf("create .semantica dir: %w", err)
 	}
@@ -462,7 +460,8 @@ const (
 //
 // Returned triple: body bytes, the provider-session-id for the
 // Result, and the hook-form provider name for the Result.
-func assembleBundleForRepo(ctx context.Context, repoPath string, now time.Time, from string) ([]byte, string, string, error) {
+// repoPath is the working tree; storeRoot identifies the repository's store.
+func assembleBundleForRepo(ctx context.Context, repoPath, storeRoot string, now time.Time, from string) ([]byte, string, string, error) {
 	branch := readGitBranch(ctx, repoPath)
 	view := bundleView{
 		Repo:        filepath.Base(repoPath),
@@ -517,7 +516,7 @@ func assembleBundleForRepo(ctx context.Context, repoPath string, now time.Time, 
 		return nil, "", "", captureErr
 	}
 
-	semDir := filepath.Join(repoPath, ".semantica")
+	semDir := filepath.Join(storeRoot, git.StoreDirName)
 	dbPath := filepath.Join(semDir, "lineage.db")
 
 	// Without --from, capture-state metadata can still produce a
@@ -555,7 +554,7 @@ func assembleBundleForRepo(ctx context.Context, repoPath string, now time.Time, 
 	}
 	defer func() { _ = sqlstore.Close(h) }()
 
-	repoRow, err := h.Queries.GetRepositoryByRootPath(ctx, repoPath)
+	repoRow, err := h.Queries.GetRepositoryByRootPath(ctx, storeRoot)
 	if err != nil {
 		if from != "" {
 			return nil, "", "", fmt.Errorf("%w: repo not registered in lineage.db", fromFailureSentinel(autoSelected))

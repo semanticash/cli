@@ -44,7 +44,7 @@ func NewDisconnectCmd(rootOpts *RootOptions) *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("not inside a git repository")
 			}
-			semDir := filepath.Join(repo.Root(), ".semantica")
+			semDir := repo.StoreDir()
 
 			if !util.IsEnabled(semDir) {
 				return fmt.Errorf("semantica is not enabled. Run `semantica enable` first")
@@ -90,7 +90,7 @@ func runConnect(cmd *cobra.Command, rootOpts *RootOptions) error {
 	if err != nil {
 		return fmt.Errorf("not inside a git repository")
 	}
-	semDir := filepath.Join(repo.Root(), ".semantica")
+	semDir := repo.StoreDir()
 
 	if !util.IsEnabled(semDir) {
 		return fmt.Errorf("semantica is not enabled. Run `semantica enable` first")

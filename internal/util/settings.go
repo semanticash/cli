@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/semanticash/cli/internal/git"
 	"github.com/semanticash/cli/internal/platform"
 )
 
@@ -227,9 +228,14 @@ func IsEnabled(semDir string) bool {
 	return err == nil
 }
 
-// IsEnabledAt checks whether Semantica is enabled for a repo at the given path.
-func IsEnabledAt(repoPath string) bool {
-	return IsEnabled(filepath.Join(repoPath, ".semantica"))
+// IsEnabledAt checks whether Semantica is enabled for the repository containing
+// path, which may be a subdirectory or a linked worktree.
+func IsEnabledAt(path string) bool {
+	semDir, err := git.StoreDir(path)
+	if err != nil {
+		semDir = filepath.Join(path, git.StoreDirName)
+	}
+	return IsEnabled(semDir)
 }
 
 // IsConnected returns true if the repo is connected to Semantica.

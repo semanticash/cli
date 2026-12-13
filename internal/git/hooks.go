@@ -290,6 +290,18 @@ func fileMatches(path string, want []byte) bool {
 	return err == nil && bytes.Equal(got, want)
 }
 
+// hookEnabledGate exits unless an enabled store is found for this worktree:
+// the top folder's (a main working tree whose git folder is not <top>/.git,
+// such as a --separate-git-dir checkout or a submodule), the main working
+// tree's, or a bare repository's. One git process gives both paths; the
+// semantica binary then resolves the store exactly.
+const hookEnabledGate = `NL='
+'
+GIT_PATHS="$(git rev-parse --show-toplevel --git-common-dir 2>/dev/null)" || exit 0
+TOP="${GIT_PATHS%%"$NL"*}"
+COMMON="${GIT_PATHS#*"$NL"}"
+[ -f "$TOP/.semantica/enabled" ] || [ -f "$COMMON/../.semantica/enabled" ] || [ -f "$COMMON/.semantica/enabled" ] || exit 0`
+
 func buildSemanticaHookScript(hookName, subcommand string, passArgs bool) []byte {
 	args := ""
 	if passArgs {
@@ -304,12 +316,11 @@ func buildSemanticaHookScript(hookName, subcommand string, passArgs bool) []byte
 	return []byte(fmt.Sprintf(`#!/bin/sh
 # %s: %s
 # %s
-REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
-[ -f "$REPO_ROOT/.semantica/enabled" ] || exit 0
+%s
 if command -v semantica >/dev/null 2>&1; then
   semantica hook %s%s%s || true
 fi
-`, semanticaHookMarker, hookName, semanticaHookMarker, subcommand, args, redirect))
+`, semanticaHookMarker, hookName, semanticaHookMarker, hookEnabledGate, subcommand, args, redirect))
 }
 
 func buildSemanticaHookWrapperScript(hookName, userHookFile, subcommand string, passArgs bool) []byte {
@@ -344,12 +355,11 @@ if [ -x "$HOOK_DIR/%s" ]; then
   fi
 fi
 
-REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
-[ -f "$REPO_ROOT/.semantica/enabled" ] || exit 0
+%s
 if command -v semantica >/dev/null 2>&1; then
   semantica hook %s%s%s || true
 fi
-`, semanticaHookMarker, hookName, userHookFile, userHookFile, userHookFile, subcommand, args, redirect))
+`, semanticaHookMarker, hookName, userHookFile, userHookFile, userHookFile, hookEnabledGate, subcommand, args, redirect))
 }
 
 // buildPrePushWrapperScript replays git's one-shot stdin to both hooks.
@@ -394,8 +404,7 @@ if [ -n "$STDIN_BUF" ]; then
     fi
   fi
 
-  REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
-  [ -f "$REPO_ROOT/.semantica/enabled" ] || exit 0
+%s
   if command -v semantica >/dev/null 2>&1; then
     semantica hook %s%s < "$STDIN_BUF"%s || true
   fi
@@ -407,7 +416,7 @@ if [ -x "$USER_HOOK" ]; then
   exec "$USER_HOOK"%s
 fi
 exit 0
-`, semanticaHookMarker, hookName, userHookFile, userHookFile, args, subcommand, args, redirect, args))
+`, semanticaHookMarker, hookName, userHookFile, userHookFile, args, hookEnabledGate, subcommand, args, redirect, args))
 }
 
 // preservedHookNamePattern matches the backup filename shape

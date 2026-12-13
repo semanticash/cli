@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"charm.land/huh/v2"
@@ -227,8 +226,7 @@ func resolveRepo(repoPath string) (repoRoot, semDir string, err error) {
 	if err != nil {
 		return "", "", err
 	}
-	root := repo.Root()
-	return root, filepath.Join(root, ".semantica"), nil
+	return service.AgentConfigRoot(repo), repo.StoreDir(), nil
 }
 
 // mergeProviders adds new names to existing, deduplicating.

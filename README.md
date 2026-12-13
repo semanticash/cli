@@ -114,7 +114,7 @@ notes.
 > [provider reload instructions](docs/providers.md#reloading-agents-after-enable)
 > for details.
 
-All capture and attribution data are stored locally in `.semantica/` - a directory alongside `.git`, added to `.gitignore` automatically.
+All capture and attribution data are stored locally in `.semantica/` - a directory alongside `.git`, added to `.gitignore` automatically. Every worktree of a repository uses this one store, and `semantica enable` run inside a worktree enables the main repository.
 Semantica never writes to Git history or creates side branches; lineage metadata lives in its own database and content-addressed blob store.
 
 Each completed AI turn is also packaged locally into a provenance bundle. The

@@ -37,7 +37,7 @@ func (s *PrepareCommitMsgService) Run(ctx context.Context, repoPath, msgFile, so
 	if err != nil {
 		return nil
 	}
-	semDir := filepath.Join(repo.Root(), ".semantica")
+	semDir := repo.StoreDir()
 	if !util.IsEnabled(semDir) || source == "merge" {
 		return nil
 	}

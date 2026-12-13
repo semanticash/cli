@@ -214,6 +214,13 @@ Steps 6 and 7 are post-completion side effects.
 
 ## Storage
 
+Each repository has one store, `.semantica/`, shared by all its worktrees. It
+lives in the main working tree, or inside the git folder of a bare repository.
+`git.StoreRoot` resolves it from any path by reading the `.git` and
+`commondir` files, as `git rev-parse --git-common-dir` does, without starting
+a git process. The same root keys the `repositories` row and the repo list.
+Git commands still run in the current worktree.
+
 ### SQLite database (`lineage.db`)
 
 Single-file database in `.semantica/`. Contains:

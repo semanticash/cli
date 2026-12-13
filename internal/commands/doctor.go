@@ -265,5 +265,5 @@ func resolveDoctorRepo(explicit string) string {
 	if err != nil {
 		return ""
 	}
-	return repo.Root()
+	return repo.StoreRoot()
 }

@@ -158,7 +158,7 @@ func (s *ExplainService) SaveSummary(ctx context.Context, in SaveSummaryInput) e
 	if err != nil {
 		return err
 	}
-	repoRoot := repo.Root()
+	repoRoot := repo.StoreRoot()
 
 	semDir := filepath.Join(repoRoot, ".semantica")
 	dbPath := filepath.Join(semDir, "lineage.db")
@@ -199,7 +199,7 @@ func (s *ExplainService) Explain(ctx context.Context, in ExplainInput) (*Explain
 	if err != nil {
 		return nil, err
 	}
-	repoRoot := repo.Root()
+	repoRoot := repo.StoreRoot()
 
 	semDir := filepath.Join(repoRoot, ".semantica")
 	dbPath := filepath.Join(semDir, "lineage.db")

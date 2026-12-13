@@ -35,7 +35,7 @@ func NewWorkerRetryCmd(rootOpts *RootOptions) *cobra.Command {
 				return err
 			}
 			svc := service.NewWorkerService(providers.NewHookRegistry())
-			id, err := svc.ResolveAndRetryCheckpoint(cmd.Context(), repo.Root(), args[0])
+			id, err := svc.ResolveAndRetryCheckpoint(cmd.Context(), repo.StoreRoot(), args[0])
 			if err != nil {
 				return err
 			}
