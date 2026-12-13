@@ -125,6 +125,9 @@ func TestBareRepoWorktreesShareStore(t *testing.T) {
 	root := scratchDir(t)
 	bare := filepath.Join(root, "repo.git")
 	runGit(t, env, root, "clone", "-q", "--bare", seed, bare)
+	// A clone does not copy the seed's local identity; its worktrees share this config.
+	runGit(t, env, bare, "config", "user.name", "E2E Test")
+	runGit(t, env, bare, "config", "user.email", "e2e@test.local")
 	a, b := filepath.Join(root, "a"), filepath.Join(root, "b")
 	runGit(t, env, bare, "worktree", "add", "-q", "-b", "wa", a)
 	runGit(t, env, bare, "worktree", "add", "-q", "-b", "wb", b)
