@@ -109,7 +109,7 @@ func NewExplainCmd(rootOpts *RootOptions) *cobra.Command {
 			}
 
 			if generate && (force || res.Summary == nil) {
-				if err := startPlaybookGeneration(cmd, rootOpts.RepoPath, res); err != nil {
+				if err := spawnGenerateBackground(cmd, rootOpts.RepoPath, res); err != nil {
 					return err
 				}
 				shortRef := util.ShortID(res.CommitHash)
@@ -161,15 +161,6 @@ func renderSummary(out io.Writer, s *service.NarrativeResultJSON) {
 			_, _ = fmt.Fprintf(out, "  - %s\n", o)
 		}
 	}
-}
-
-// startPlaybookGeneration checks for an LLM CLI before spawning the
-// background generator, which has no terminal to report a missing CLI to.
-func startPlaybookGeneration(cmd *cobra.Command, repoPath string, res *service.ExplainResult) error {
-	if err := newWriterRegistry().CheckInstalled(); err != nil {
-		return fmt.Errorf("generate playbook: %w", err)
-	}
-	return spawnGenerateBackground(cmd, repoPath, res)
 }
 
 // spawnGenerateBackground builds the LLM prompt and spawns a detached

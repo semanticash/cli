@@ -177,8 +177,8 @@ semantica explain HEAD --generate
 
 ### Prerequisites
 
-- Claude Code (`claude`) must be installed and accessible. It runs with no tools, MCP servers or hooks, so the model cannot read local files. Other agents are not used for generation because their CLIs cannot disable every tool.
-- For auto-playbook, Claude Code must be authenticated and available non-interactively. Without it, automatic playbooks are skipped and the worker log notes it once.
+- At least one LLM CLI must be installed and accessible: Claude Code (`claude`), Codex (`codex`), Cursor CLI (`agent`), Gemini CLI (`gemini`), Copilot CLI (`copilot`), or Kiro CLI (`kiro-cli`). The first available provider in this fallback order is used.
+- For auto-playbook, the provider must be authenticated and available non-interactively.
 
 ### Background processing
 
@@ -227,7 +227,7 @@ The writer prints the saved path and does not echo the handoff bundle into the o
 ## Commit and PR Suggestions
 
 Semantica can generate commit messages and pull request descriptions from the
-current repo state using Claude Code, run with no tools, MCP servers or hooks.
+current repo state using whichever supported LLM CLI is available first.
 
 ### What you see
 
@@ -247,9 +247,9 @@ semantica suggest pr --copy
 - `semantica suggest pr` compares the current branch against a base branch and
   generates a title and body. If `.github/pull_request_template.md` exists,
   Semantica fills that structure instead of inventing a new one.
-- Suggestions need Claude Code. Generated text goes into commit messages and
-  PR descriptions, so it is produced by a model that cannot read local files
-  or run commands.
+- Suggestions use the first available supported LLM CLI in the current
+  selection order: Claude Code, Codex, Cursor CLI, Gemini CLI, GitHub
+  Copilot CLI, then Kiro CLI.
 
 ### Caveats
 

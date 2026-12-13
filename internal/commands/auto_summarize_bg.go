@@ -4,11 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 
-	"github.com/semanticash/cli/internal/broker"
 	"github.com/semanticash/cli/internal/git"
 	"github.com/semanticash/cli/internal/llm"
 	"github.com/semanticash/cli/internal/providers"
@@ -17,39 +15,6 @@ import (
 	"github.com/semanticash/cli/internal/util"
 	"github.com/spf13/cobra"
 )
-
-// newWriterRegistry builds the LLM writer chain. Tests replace it.
-var newWriterRegistry = providers.NewWriterRegistry
-
-// llmUnavailableMarker is a file in the global Semantica folder that records
-// a missing LLM CLI, so the background playbook reports it once per machine.
-const llmUnavailableMarker = "llm-unavailable"
-
-// noteLLMAvailability reports whether an LLM CLI is installed. When none is,
-// it writes one line to w the first time on this machine; the marker is
-// cleared once a CLI is found again.
-func noteLLMAvailability(writers *llm.WriterRegistry, w io.Writer) bool {
-	base, baseErr := broker.GlobalBase()
-	marker := filepath.Join(base, llmUnavailableMarker)
-
-	installErr := writers.CheckInstalled()
-	if installErr == nil {
-		if baseErr == nil {
-			_ = os.Remove(marker)
-		}
-		return true
-	}
-	if baseErr != nil || os.MkdirAll(base, 0o755) != nil {
-		return false
-	}
-	f, err := os.OpenFile(marker, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
-	if err != nil {
-		return false
-	}
-	_ = f.Close()
-	_, _ = fmt.Fprintf(w, "auto-playbook: skipped, %v\n", installErr)
-	return false
-}
 
 // NewAutoPlaybookCmd creates the hidden _auto-playbook command.
 func NewAutoPlaybookCmd() *cobra.Command {
@@ -67,13 +32,6 @@ func NewAutoPlaybookCmd() *cobra.Command {
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
-
-			// Without an LLM CLI there is nothing to do; this runs after
-			// every commit, so it must not fail or repeat the message.
-			writers := newWriterRegistry()
-			if !noteLLMAvailability(writers, cmd.ErrOrStderr()) {
-				return nil
-			}
 
 			if hasSummary(repoRoot, checkpointID) {
 				fmt.Fprintf(os.Stderr, "auto-playbook: summary already exists for %s, skipping\n", checkpointID)
@@ -105,6 +63,7 @@ func NewAutoPlaybookCmd() *cobra.Command {
 				ectx, entries, string(diffBytes),
 			)
 
+			writers := providers.NewWriterRegistry()
 			gen, err := writers.Generate(ctx, prompt)
 			if err != nil {
 				return fmt.Errorf("auto-playbook: llm: %w", err)

@@ -10,8 +10,6 @@ import (
 // `Error:` blocks on RunE failures.
 
 func TestAutoPlaybook_NoUsageOrErrorBlockOnRunError(t *testing.T) {
-	// An installed CLI is needed to reach the run error below.
-	withLLMInstalled(t, true)
 	cmd := NewAutoPlaybookCmd()
 	var buf bytes.Buffer
 	cmd.SetErr(&buf)

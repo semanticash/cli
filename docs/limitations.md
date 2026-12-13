@@ -43,8 +43,7 @@ Known constraints and intentional scope boundaries. Feature-specific caveats are
 
 ## Playbooks and suggestions
 
-- Require Claude Code (`claude`) installed and authenticated. The binary bundled inside the VS Code extension is also discovered automatically when the standalone CLI is not on PATH. Codex, Cursor, Gemini CLI, Copilot CLI and Kiro CLI are not used for generation because their CLIs cannot disable every tool.
-- Claude Code runs with no tools, MCP servers or hooks, and ignores user, project and local settings. Managed (policy) settings set by an administrator still apply and cannot be switched off from the command line.
+- Require at least one supported LLM CLI installed and authenticated: Claude Code (`claude`), Codex (`codex`), Cursor CLI (`agent`), Gemini CLI (`gemini`), Copilot CLI (`copilot`), or Kiro CLI (`kiro-cli`). For Claude Code, the binary bundled inside the VS Code extension is also discovered automatically when the standalone CLI is not on PATH.
 - Playbook generation uses bounded diff input to stay within LLM context limits. Commit message and PR suggestions use structured change summaries plus selected per-file excerpts. Large diffs may still produce less precise summaries.
 - `semantica suggest pr` uses the committed branch diff against the base ref. Uncommitted working-tree changes are not included in the suggestion.
 - `semantica suggest pr` detects the base branch best-effort. Repos with non-standard default branch names may need `--base` explicitly.
@@ -71,7 +70,7 @@ Known constraints and intentional scope boundaries. Feature-specific caveats are
 - Direct `postToolUse` hooks own parent Kiro CLI file and shell capture. Parent SQLite transcript replay is disabled to avoid duplicate events with mismatched provider tool IDs.
 - AgentCrew child sessions are replayed from Kiro JSONL files only when discovery has a single parent-shaped session anchor in the same cwd and prompt-to-stop window. Overlapping same-repo Kiro sessions or missing parent metadata cause child replay to fail closed.
 - If `userPromptSubmit` is missed for a turn, later tool hooks may not have capture state to attach to for that turn.
-- Kiro CLI is not used for playbook generation or other LLM-backed features, because it cannot run with every tool disabled.
+- Playbook generation and other LLM-backed features try Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot CLI, and Kiro CLI in that order. Kiro CLI generation uses headless mode (`kiro-cli chat --no-interactive`) and requires Kiro CLI to have a valid cached login or `KIRO_API_KEY`.
 
 ## Hosted reporting
 

@@ -127,11 +127,12 @@ func TestGenerate_FailClosed_OnDetectorInitError(t *testing.T) {
 // --- Registry behavior tests ---
 
 // TestWriterRegistry_RedactionRunsOnce drives the redactor-seam
-// invariant: redaction runs exactly once before any writer sees the
-// prompt, regardless of how many writers exist in the fallback
-// chain. The first writer errors so the registry falls through to
-// the second; both writers must receive the same redacted prompt
-// and the counting redactor must report exactly one call.
+// invariant: the prompt is redacted exactly once before any writer
+// sees it, regardless of how many writers exist in the fallback
+// chain, and only the winning response is redacted. The first writer
+// errors so the registry falls through to the second; both writers
+// must receive the same redacted prompt, and the counting redactor
+// must report one call for the prompt and one for the response.
 func TestWriterRegistry_RedactionRunsOnce(t *testing.T) {
 	var calls int32
 	countingRedactor := func(p string) (string, error) {
@@ -149,8 +150,8 @@ func TestWriterRegistry_RedactionRunsOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateText: %v", err)
 	}
-	if got := atomic.LoadInt32(&calls); got != 1 {
-		t.Errorf("redactor invoked %d times, want exactly 1", got)
+	if got := atomic.LoadInt32(&calls); got != 2 {
+		t.Errorf("redactor invoked %d times, want 2 (prompt and winning response)", got)
 	}
 	want := "REDACTED:original prompt"
 	if second.captured != want {
@@ -159,8 +160,86 @@ func TestWriterRegistry_RedactionRunsOnce(t *testing.T) {
 	if first.calledWith != "" && first.calledWith != want {
 		t.Errorf("first writer (errored) received %q, want %q", first.calledWith, want)
 	}
-	if res.Text != "ok" {
-		t.Errorf("Text = %q, want %q", res.Text, "ok")
+	if res.Text != "REDACTED:ok" {
+		t.Errorf("Text = %q, want the redacted response %q", res.Text, "REDACTED:ok")
+	}
+}
+
+// A secret the agent puts in its response, for example copied from the
+// input or from a file it read, never reaches the caller.
+func TestGenerateText_RedactsSecretInResponse(t *testing.T) {
+	secret := sampleSlackWebhook()
+	cap := &captureWriter{name: "test", model: "test", response: "Adds webhook " + secret + " to the notifier"}
+	res, err := NewWriterRegistry(cap).GenerateText(context.Background(), "write a commit message")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(res.Text, secret) {
+		t.Errorf("secret reached the caller: %q", res.Text)
+	}
+	if !strings.Contains(res.Text, "Adds webhook") || !strings.Contains(res.Text, "[REDACTED]") {
+		t.Errorf("want redacted text with the rest kept, got %q", res.Text)
+	}
+}
+
+func TestGenerate_RedactsSecretInNarrative(t *testing.T) {
+	secret := sampleSlackWebhook()
+	response := `{"title":"Notifier","intent":"Post to ` + secret + `","outcome":"done","learnings":["uses ` + secret + `"],"friction":[],"open_items":[],"keywords":[]}`
+	cap := &captureWriter{name: "test", model: "test", response: response}
+	res, err := NewWriterRegistry(cap).Generate(context.Background(), "summarize")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := res.Narrative
+	if strings.Contains(n.Intent, secret) || strings.Contains(strings.Join(n.Learnings, " "), secret) {
+		t.Errorf("secret reached the narrative: %+v", n)
+	}
+	if n.Title != "Notifier" || n.Outcome != "done" {
+		t.Errorf("non-secret fields changed: %+v", n)
+	}
+}
+
+// A narrative that fails to parse is reported with its text, so the text
+// must already be redacted.
+func TestGenerate_ParseErrorDoesNotQuoteSecret(t *testing.T) {
+	secret := sampleSlackWebhook()
+	cap := &captureWriter{name: "test", model: "test", response: "not json, but " + secret}
+	_, err := NewWriterRegistry(cap).Generate(context.Background(), "summarize")
+	if err == nil {
+		t.Fatal("want a parse error")
+	}
+	if strings.Contains(err.Error(), secret) {
+		t.Errorf("error quotes the secret: %v", err)
+	}
+}
+
+// A response that cannot be redacted is never returned; the next writer is
+// tried, as for any writer failure.
+func TestGenerateText_ResponseRedactErrorFallsThrough(t *testing.T) {
+	first := &captureWriter{name: "first", model: "m", response: "BAD response"}
+	second := &captureWriter{name: "second", model: "m", response: "good response"}
+	r := NewWriterRegistry(first, second)
+	r.redactor = func(s string) (string, error) {
+		if strings.HasPrefix(s, "BAD") {
+			return "", fmt.Errorf("detector failed")
+		}
+		return s, nil
+	}
+	res, err := r.GenerateText(context.Background(), "prompt")
+	if err != nil {
+		t.Fatalf("want the second writer's response, got %v", err)
+	}
+	if res.Text != "good response" || res.Provider != "second" {
+		t.Errorf("got %+v, want second writer's response", res)
+	}
+
+	// With every response unredactable, nothing is returned.
+	only := NewWriterRegistry(&captureWriter{name: "only", model: "m", response: "BAD again"})
+	only.redactor = r.redactor
+	if res, err := only.GenerateText(context.Background(), "prompt"); err == nil || res != nil {
+		t.Fatalf("want an error and no result, got %v, %+v", err, res)
+	} else if !strings.Contains(err.Error(), "response redaction failed") {
+		t.Errorf("error = %v", err)
 	}
 }
 

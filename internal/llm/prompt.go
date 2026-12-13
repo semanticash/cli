@@ -43,6 +43,7 @@ Guidelines:
 - Open items are things intentionally deferred, not failures
 - Keywords should include synonyms, related concepts, and technology names not already in the other fields
 - Empty arrays are fine if a category doesn't apply
+- Never include secrets such as API keys, tokens, passwords or private keys, even if they appear in the input
 - Return ONLY the JSON object, no markdown formatting or explanation`
 
 // NarrativeResult holds the structured LLM response.
@@ -156,6 +157,7 @@ Rules:
 - Never use backticks, even around identifiers like t.Fatalf or _ =
 - Do not use quotes or special shell characters in the message
 - Do not mention AI, tools, or automation
+- Never include secrets such as API keys, tokens, passwords or private keys, even if they appear in the input
 - Transcript context is supplemental. Base the message on the current change summary and diff excerpt.
 - Do not overfit to the first or largest file if the summary shows broader code changes.
 - Do not wrap in markdown code blocks

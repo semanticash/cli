@@ -30,7 +30,7 @@ Website: [semantica.sh](https://www.semantica.sh)
 - **Git** - Semantica hooks into the Git commit lifecycle
 - **macOS, Linux, or Windows** - see [platform notes](docs/limitations.md) for details
 - **At least one supported AI provider** for capture (Claude Code, Codex, Cursor, Gemini CLI, Copilot, or Kiro IDE/CLI)
-- **Claude Code** (`claude`) for LLM-backed features such as suggestions and playbooks. It runs with no tools, MCP servers or hooks; other agents are not used for generation because their CLIs cannot disable every tool. Not required for core capture and attribution
+- **At least one supported AI CLI** for LLM-backed features such as suggestions and playbooks: Claude Code (`claude`), Codex (`codex`), Cursor CLI (`agent`), Gemini CLI (`gemini`), Copilot CLI (`copilot`), or Kiro CLI (`kiro-cli`) - not required for core capture and attribution
 
 ---
 
