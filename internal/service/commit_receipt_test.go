@@ -38,6 +38,33 @@ func setupCommitRepo(t *testing.T) (dir, semDir, dbPath string) {
 	return dir, semDir, dbPath
 }
 
+// prepareCommit runs prepare-commit-msg the way `git commit -m` does, which
+// writes the commit handoff for the staged tree.
+func prepareCommit(t *testing.T, ctx context.Context, dir string) {
+	t.Helper()
+	msg := filepath.Join(t.TempDir(), "COMMIT_EDITMSG")
+	if err := os.WriteFile(msg, []byte("commit\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := NewPrepareCommitMsgService().Run(ctx, dir, msg, "message", ""); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// testHandoffPath returns the commit handoff path for the repo at dir.
+func testHandoffPath(t *testing.T, dir string) string {
+	t.Helper()
+	repo, err := git.OpenRepo(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := commitHandoffPath(context.Background(), repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
 func runGit(t *testing.T, dir string, args ...string) {
 	t.Helper()
 	cmd := exec.Command("git", args...)
@@ -69,9 +96,7 @@ func TestCommitCapture_LinksCurrentCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 	runGit(t, dir, "add", "f.txt")
-	if err := NewPreCommitService().HandlePreCommit(ctx, dir); err != nil {
-		t.Fatal(err)
-	}
+	prepareCommit(t, ctx, dir)
 	runGit(t, dir, "commit", "-m", "c1")
 	sha := headSHA(t, dir)
 
@@ -94,7 +119,7 @@ func TestCommitCapture_LinksCurrentCommit(t *testing.T) {
 	if r, _ := listCommitReceipts(semDir); len(r) != 0 {
 		t.Errorf("receipts after success = %+v, want none", r)
 	}
-	if _, ok, err := readCommitHandoff(semDir); ok || err != nil {
+	if _, ok, err := readCommitHandoff(testHandoffPath(t, dir)); ok || err != nil {
 		t.Errorf("handoff left behind after success: ok=%v err=%v", ok, err)
 	}
 }
@@ -105,7 +130,7 @@ func TestCommitCapture_MismatchLeavesHandoff(t *testing.T) {
 	ctx := context.Background()
 
 	// Bind the handoff to a different tree.
-	if err := writeCommitHandoff(semDir, commitHandoff{
+	if err := writeCommitHandoff(testHandoffPath(t, dir), commitHandoff{
 		CheckpointID: uuid.NewString(),
 		CreatedAt:    1000,
 		Tree:         "0000000000000000000000000000000000000000",
@@ -126,7 +151,7 @@ func TestCommitCapture_MismatchLeavesHandoff(t *testing.T) {
 	if res.Linked {
 		t.Error("mismatched handoff was attached to an unrelated commit")
 	}
-	if _, ok, err := readCommitHandoff(semDir); !ok || err != nil {
+	if _, ok, err := readCommitHandoff(testHandoffPath(t, dir)); !ok || err != nil {
 		t.Errorf("mismatched handoff was consumed or corrupted: ok=%v err=%v", ok, err)
 	}
 	if r, _ := listCommitReceipts(semDir); len(r) != 0 {
@@ -158,9 +183,7 @@ func TestCommitCapture_ReceiptSurvivesDBUnavailable(t *testing.T) {
 		t.Fatal(err)
 	}
 	runGit(t, dir, "add", "f.txt")
-	if err := NewPreCommitService().HandlePreCommit(ctx, dir); err != nil {
-		t.Fatal(err)
-	}
+	prepareCommit(t, ctx, dir)
 	runGit(t, dir, "commit", "-m", "c1")
 	sha := headSHA(t, dir)
 
@@ -222,7 +245,7 @@ func TestDrainCommitReceipts_Idempotent(t *testing.T) {
 
 	ckpt := uuid.NewString()
 	sha := "1111111111111111111111111111111111111111"
-	if _, err := promoteToReceipt(semDir, sha, commitHandoff{CheckpointID: ckpt, CreatedAt: 5000}); err != nil {
+	if _, err := promoteToReceipt(semDir, testHandoffPath(t, dir), sha, commitHandoff{CheckpointID: ckpt, CreatedAt: 5000}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -258,10 +281,10 @@ func TestDrainCommitReceipts_SequencesByCommitTime(t *testing.T) {
 	// The earlier receipt has the SHA that sorts last.
 	early := uuid.NewString()
 	late := uuid.NewString()
-	if _, err := promoteToReceipt(semDir, strings.Repeat("f", 40), commitHandoff{CheckpointID: early, CreatedAt: 1000}); err != nil {
+	if _, err := promoteToReceipt(semDir, testHandoffPath(t, dir), strings.Repeat("f", 40), commitHandoff{CheckpointID: early, CreatedAt: 1000}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := promoteToReceipt(semDir, strings.Repeat("0", 40), commitHandoff{CheckpointID: late, CreatedAt: 2000}); err != nil {
+	if _, err := promoteToReceipt(semDir, testHandoffPath(t, dir), strings.Repeat("0", 40), commitHandoff{CheckpointID: late, CreatedAt: 2000}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -302,9 +325,7 @@ func TestCommitCapture_AmendIsLinked(t *testing.T) {
 		t.Fatal(err)
 	}
 	runGit(t, dir, "add", "f.txt")
-	if err := NewPreCommitService().HandlePreCommit(ctx, dir); err != nil {
-		t.Fatal(err)
-	}
+	prepareCommit(t, ctx, dir)
 	runGit(t, dir, "commit", "--amend", "-m", "c1 amended")
 	amend := headSHA(t, dir)
 
@@ -330,7 +351,7 @@ func TestDrainCommitReceipts_ReturnsErrorWhenPending(t *testing.T) {
 	dir, semDir, dbPath := setupCommitRepo(t)
 	ctx := context.Background()
 
-	if _, err := promoteToReceipt(semDir, strings.Repeat("a", 40), commitHandoff{CheckpointID: uuid.NewString(), CreatedAt: 1000}); err != nil {
+	if _, err := promoteToReceipt(semDir, testHandoffPath(t, dir), strings.Repeat("a", 40), commitHandoff{CheckpointID: uuid.NewString(), CreatedAt: 1000}); err != nil {
 		t.Fatal(err)
 	}
 	// Prevent the drain from opening SQLite.
@@ -356,7 +377,7 @@ func TestCommitCapture_DefersWhenReceiptsPending(t *testing.T) {
 
 	// Seed an older pending receipt.
 	older := uuid.NewString()
-	if _, err := promoteToReceipt(semDir, strings.Repeat("a", 40), commitHandoff{CheckpointID: older, CreatedAt: 1000}); err != nil {
+	if _, err := promoteToReceipt(semDir, testHandoffPath(t, dir), strings.Repeat("a", 40), commitHandoff{CheckpointID: older, CreatedAt: 1000}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -365,9 +386,7 @@ func TestCommitCapture_DefersWhenReceiptsPending(t *testing.T) {
 		t.Fatal(err)
 	}
 	runGit(t, dir, "add", "f.txt")
-	if err := NewPreCommitService().HandlePreCommit(ctx, dir); err != nil {
-		t.Fatal(err)
-	}
+	prepareCommit(t, ctx, dir)
 	runGit(t, dir, "commit", "-m", "c")
 	cSHA := headSHA(t, dir)
 
@@ -429,9 +448,7 @@ func TestCommitCapture_DefersBehindCorruptReceipt(t *testing.T) {
 		t.Fatal(err)
 	}
 	runGit(t, dir, "add", "f.txt")
-	if err := NewPreCommitService().HandlePreCommit(ctx, dir); err != nil {
-		t.Fatal(err)
-	}
+	prepareCommit(t, ctx, dir)
 	runGit(t, dir, "commit", "-m", "c")
 	cSHA := headSHA(t, dir)
 
@@ -464,10 +481,10 @@ func TestDrainCommitReceipts_StopsAtFirstFailure(t *testing.T) {
 
 	olderSHA := strings.Repeat("a", 40)
 	newerSHA := strings.Repeat("b", 40)
-	if _, err := promoteToReceipt(semDir, olderSHA, commitHandoff{CheckpointID: uuid.NewString(), CreatedAt: 1000}); err != nil {
+	if _, err := promoteToReceipt(semDir, testHandoffPath(t, dir), olderSHA, commitHandoff{CheckpointID: uuid.NewString(), CreatedAt: 1000}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := promoteToReceipt(semDir, newerSHA, commitHandoff{CheckpointID: uuid.NewString(), CreatedAt: 2000}); err != nil {
+	if _, err := promoteToReceipt(semDir, testHandoffPath(t, dir), newerSHA, commitHandoff{CheckpointID: uuid.NewString(), CreatedAt: 2000}); err != nil {
 		t.Fatal(err)
 	}
 

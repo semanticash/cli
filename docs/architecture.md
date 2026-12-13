@@ -10,12 +10,12 @@ Semantica is a single Go binary that operates as a CLI tool, a set of Git hook h
   AI agent activity                               Git commit (repo A)
   (Claude, Cursor, etc.)
          |
-   provider hooks                          pre-commit   commit-msg   post-commit
-   (prompt, step, stop)                         |            |            |
-         |                                  create       append       link commit
-         |                                  pending      trailers     spawn worker
-  +--------------+                               \           |           /
-  |   capture    |                                \          |          /
+   provider hooks                      prepare-commit-msg            post-commit
+   (prompt, step, stop)                         |                         |
+         |                                add trailer,               link commit
+         |                                write handoff              spawn worker
+  +--------------+                               \                       /
+  |   capture    |                                \                     /
   |   command    |                                 +---------+---------+
   +------+-------+                                           |
          |                                             +-----v------+
@@ -68,43 +68,31 @@ See [providers.md](providers.md) for provider-specific hook details.
 
 ## Git hooks
 
-Semantica installs three Git hooks via `semantica enable`. Each hook invokes the `semantica` binary as a subprocess.
+Semantica installs two Git hooks via `semantica enable`. Each hook invokes the `semantica` binary as a subprocess.
 
-### pre-commit
+### prepare-commit-msg
 
-Records the staged tree and current `HEAD`, then writes a handoff file
-(`.semantica/.pre-commit-checkpoint`) containing the lineage record ID,
-timestamp, tree, and parent boundary. It also attempts to create the pending
-checkpoint row in SQLite. The handoff is written first so a later hook can
-recover from a temporary database failure.
+Creates the checkpoint ID (`sx_` followed by a ULID), adds the
+`Semantica-Session: <id>` trailer to the message, and writes a handoff file
+with the ID, timestamp, staged tree and current `HEAD`. The handoff lives in the
+worktree's git directory (`git rev-parse --git-dir`), so commits in different
+worktrees never share one. Git runs this hook even with `git commit --no-verify`.
 
-Internal failures are logged and do not reject the commit.
-
-### commit-msg
-
-Reads the lineage record ID from the handoff. It computes best-effort
-attribution with a bounded active-session flush, always appends the lineage
-trailer when the handoff is available, and appends attribution and diagnostics
-trailers when the `trailers` setting is enabled:
-
-```
-Semantica-Checkpoint: chk_abc123
-Semantica-Attribution: 42% claude_code (18/43 lines)
-Semantica-Diagnostics: 3 files, lines: 15 exact, 2 modified, 1 formatted
-```
-
-If no AI matches the commit, the attribution trailer becomes `0% AI detected (0/N lines)` and the diagnostics trailer explains whether no AI events existed in the lineage window or whether events existed but did not match the committed files.
-
-Duplicate trailers are not appended. A missing handoff, such as after
-`git commit --no-verify`, leaves attribution best-effort and does not create a
-commit linkage.
+Only an amend keeps the message's existing ID; every other commit, including
+`-c`/`-C <commit>`, cherry-pick and `merge --squash`, gets a new one. Only
+column-0 lines in the message's last paragraph count as trailers, so the
+indented messages of squashed commits are never read. During a rebase the hook
+changes nothing. Merge commits are skipped. With the `trailers`
+setting disabled, the handoff is still written but no trailer is added. The hook
+does no diff or database work, and internal failures are logged without
+rejecting the commit.
 
 ### post-commit
 
 Reads the handoff and verifies that its staged tree and recorded parent match
 the new commit. It then atomically promotes the handoff to a durable receipt
 under `.semantica/commit-receipts/` before opening SQLite. The receipt preserves
-the lineage record ID, commit SHA, and original pre-commit timestamp.
+the checkpoint ID, commit SHA, and the handoff's timestamp.
 
 The fast path creates or finds the pending checkpoint, links the commit, and
 removes the receipt. If SQLite is unavailable, the receipt remains for the
@@ -134,7 +122,7 @@ worker immediately.
 
 ## Worker
 
-The worker completes the internal lineage record created by pre-commit. It can run in two
+The worker completes the checkpoint created for the commit. It can run in two
 ways:
 
 1. The default detached worker spawned directly by post-commit
@@ -430,7 +418,7 @@ objects copied from the session repository.
 }
 ```
 
-The `providers` field lists installed hook providers. `connected` controls hosted sync, and `connected_repo_id` stores the repository binding. `trailers` controls the optional attribution and diagnostics trailers; `Semantica-Checkpoint` is always included. `attribution_v2` controls tool-delta scoring and defaults to `true`; set it to `false` to opt out. `SEMANTICA_ATTRIBUTION_V2` can override it with `1`, `true`, `0`, or `false`. Missing settings use the default; malformed or unreadable settings fail closed to v1 scoring.
+The `providers` field lists installed hook providers. `connected` controls hosted sync, and `connected_repo_id` stores the repository binding. `trailers` controls the `Semantica-Session` commit trailer (default on); commits get a checkpoint either way. `attribution_v2` controls tool-delta scoring and defaults to `true`; set it to `false` to opt out. `SEMANTICA_ATTRIBUTION_V2` can override it with `1`, `true`, `0`, or `false`. Missing settings use the default; malformed or unreadable settings fail closed to v1 scoring.
 
 ### Global paths
 

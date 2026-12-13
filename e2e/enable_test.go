@@ -22,10 +22,15 @@ func TestEnableCommitWorkerExplain(t *testing.T) {
 	}
 
 	// Git hooks should be installed.
-	for _, hook := range []string{"pre-commit", "post-commit", "commit-msg"} {
+	for _, hook := range []string{"prepare-commit-msg", "post-commit"} {
 		hookPath := filepath.Join(dir, ".git", "hooks", hook)
 		if _, err := os.Stat(hookPath); err != nil {
 			t.Errorf("hook %s not installed: %v", hook, err)
+		}
+	}
+	for _, hook := range []string{"pre-commit", "commit-msg"} {
+		if _, err := os.Stat(filepath.Join(dir, ".git", "hooks", hook)); !os.IsNotExist(err) {
+			t.Errorf("hook %s installed, want none (stat err=%v)", hook, err)
 		}
 	}
 

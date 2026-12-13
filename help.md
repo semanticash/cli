@@ -311,8 +311,8 @@ View or update Semantica settings.
 semantica set                              # Show current settings
 semantica set auto-playbook enabled        # Enable auto-playbook generation
 semantica set auto-playbook disabled       # Disable auto-playbook generation
-semantica set trailers enabled             # Enable attribution and diagnostics trailers
-semantica set trailers disabled            # Keep only the lineage trailer
+semantica set trailers enabled             # Add the Semantica-Session trailer to commits
+semantica set trailers disabled            # Stop adding it; commits still get a checkpoint
 ```
 
 #### Subcommands
@@ -320,7 +320,7 @@ semantica set trailers disabled            # Keep only the lineage trailer
 | Subcommand | Arguments | Description |
 |------------|-----------|-------------|
 | `auto-playbook` | `enabled\|disabled\|on\|off\|true\|false` | Enable or disable auto-playbook generation after each commit |
-| `trailers` | `enabled\|disabled\|on\|off\|true\|false` | Enable or disable `Semantica-Attribution` and `Semantica-Diagnostics` trailers (`Semantica-Checkpoint`, the lineage record ID, is always included) |
+| `trailers` | `enabled\|disabled\|on\|off\|true\|false` | Enable or disable the `Semantica-Session` trailer, which links each commit to its checkpoint |
 
 ### `semantica auth`
 

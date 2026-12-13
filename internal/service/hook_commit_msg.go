@@ -1,7 +1,6 @@
 package service
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -37,127 +36,10 @@ func NewCommitMsgHookService(repoPath string, registry *hooks.Registry) *CommitM
 	return &CommitMsgHookService{RepoPath: repoPath, Registry: registry}
 }
 
-func (s *CommitMsgHookService) Run(ctx context.Context, msgFile string) error {
-	if msgFile == "" {
-		return fmt.Errorf("commit message file path is required")
-	}
-
-	repo, err := git.OpenRepo(s.RepoPath)
-	if err != nil {
-		// never block commits
-		return nil
-	}
-	repoRoot := repo.Root()
-
-	semDir := filepath.Join(repoRoot, ".semantica")
-	if !util.IsEnabled(semDir) {
-		return nil
-	}
-	dbPath := filepath.Join(semDir, "lineage.db")
-
-	// If the handoff file is missing (for example, with --no-verify),
-	// checkpointID stays empty and attribution becomes best-effort only.
-	var checkpointID string
-	handoffPath := util.PreCommitCheckpointPath(semDir)
-	if raw, err := os.ReadFile(handoffPath); err == nil {
-		parts := strings.SplitN(strings.TrimSpace(string(raw)), "|", 2)
-		checkpointID = strings.TrimSpace(parts[0])
-	}
-
-	h, err := sqlstore.Open(ctx, dbPath, sqlstore.OpenOptions{
-		BusyTimeout: 200 * time.Millisecond,
-		Synchronous: "NORMAL",
-	})
-	if err == nil {
-		defer func() { _ = sqlstore.Close(h) }()
-	} else if checkpointID != "" {
-		util.AppendActivityLog(semDir,
-			"commit-msg warning: db open failed: %v", err)
-	}
-
-	// Best-effort attribution: use existing DB events first, then try a
-	// targeted active-session flush before retrying. Hard cap: 1 second.
-	var attrResult *commitAttrResult
-	if checkpointID != "" && h != nil {
-		attrResult = s.computeAttribution(ctx, h, repo, repoRoot, semDir, checkpointID)
-	}
-
-	// Write a summary file for post-commit to read and display.
-	writeAttributionSummary(semDir, attrResult)
-
-	if checkpointID == "" && attrResult == nil {
-		return nil
-	}
-
-	orig, err := os.ReadFile(msgFile)
-	if err != nil {
-		// never block commits
-		return nil
-	}
-	text := string(orig)
-
-	// Avoid duplicate trailers - scan line-by-line to handle whitespace/\r\n variants.
-	hasCheckpoint, hasAttribution, hasDiagnostics := scanForTrailers(text)
-
-	// Trailer config: checkpoint is always on; attribution and diagnostics are configurable.
-	trailersOn := util.TrailersEnabled(semDir)
-
-	var trailers []string
-	if checkpointID != "" && !hasCheckpoint {
-		trailers = append(trailers, fmt.Sprintf("Semantica-Checkpoint: %s", checkpointID))
-	}
-	if trailersOn && attrResult != nil && !hasAttribution {
-		trailers = append(trailers, formatAttributionTrailers(attrResult.result, attrResult.totalLines)...)
-	}
-	if trailersOn {
-		if attrResult != nil && !hasDiagnostics {
-			trailers = append(trailers, formatDiagnosticsTrailer(attrResult))
-		} else if attrResult == nil && checkpointID != "" && !hasDiagnostics {
-			trailers = append(trailers, "Semantica-Diagnostics: attribution unavailable")
-		}
-	}
-	if len(trailers) == 0 {
-		return nil
-	}
-
-	// Ensure message ends with newline
-	if !strings.HasSuffix(text, "\n") {
-		text += "\n"
-	}
-	// Ensure a blank line before trailers
-	trimmed := strings.TrimRight(text, "\n")
-	if trimmed != "" {
-		text = trimmed + "\n\n"
-	} else {
-		text = ""
-	}
-
-	// Append trailers
-	var w strings.Builder
-	w.WriteString(text)
-	for _, t := range trailers {
-		w.WriteString(t)
-		w.WriteString("\n")
-	}
-
-	f, err := os.OpenFile(msgFile, os.O_WRONLY|os.O_TRUNC, 0o644)
-	if err != nil {
-		return nil
-	}
-	defer func() { _ = f.Close() }()
-
-	bw := bufio.NewWriter(f)
-	if _, err := bw.WriteString(w.String()); err != nil {
-		util.AppendActivityLog(semDir,
-			"commit-msg warning: write failed: %v", err)
-		return nil
-	}
-	if err := bw.Flush(); err != nil {
-		util.AppendActivityLog(semDir,
-			"commit-msg warning: flush failed: %v", err)
-		return nil
-	}
-
+// Run does nothing: commits no longer get attribution or diagnostics
+// trailers. The subcommand stays so commit-msg hooks installed by earlier
+// versions keep working.
+func (s *CommitMsgHookService) Run(_ context.Context, _ string) error {
 	return nil
 }
 

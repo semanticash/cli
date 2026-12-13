@@ -11,10 +11,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/semanticash/cli/internal/git"
 	sqlstore "github.com/semanticash/cli/internal/store/sqlite"
 	sqldb "github.com/semanticash/cli/internal/store/sqlite/db"
 	"github.com/semanticash/cli/internal/toolsnap"
-	"github.com/semanticash/cli/internal/util"
 )
 
 // stageFile writes and git-adds a file so pre-commit sees a staged change.
@@ -188,37 +189,30 @@ func TestCommitHandoff_FreezeRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	path := filepath.Join(semDir, commitHandoffFile)
+
 	fp := validFreezePairing("obs-1")
 	fp.EventCursor = 42
 	withFreeze := commitHandoff{
 		CheckpointID: "commit-cp", CreatedAt: 123, Tree: "staged-tree", Head: "parent-head",
 		Freeze: &fp,
 	}
-	if err := writeCommitHandoff(semDir, withFreeze); err != nil {
+	if err := writeCommitHandoff(path, withFreeze); err != nil {
 		t.Fatal(err)
 	}
-	got, ok, err := readCommitHandoff(semDir)
+	got, ok, err := readCommitHandoff(path)
 	if err != nil || !ok || got.CheckpointID != "commit-cp" || got.Tree != "staged-tree" || got.Head != "parent-head" {
 		t.Fatalf("base fields = %+v, err=%v", got, err)
 	}
 	if got.Freeze == nil || *got.Freeze != *withFreeze.Freeze {
 		t.Fatalf("freeze pairing = %+v, want %+v", got.Freeze, withFreeze.Freeze)
 	}
-	// The commit-msg hook reads only field[0].
-	raw, err := os.ReadFile(util.PreCommitCheckpointPath(semDir))
-	if err != nil {
-		t.Fatal(err)
-	}
-	first := strings.TrimSpace(strings.SplitN(strings.TrimSpace(string(raw)), "|", 2)[0])
-	if first != "commit-cp" {
-		t.Errorf("handoff field[0] = %q, want commit-cp", first)
-	}
 
 	// A handoff without a freeze pairing reads back with no observation.
-	if err := writeCommitHandoff(semDir, commitHandoff{CheckpointID: "c2", CreatedAt: 1, Tree: "t", Head: "h"}); err != nil {
+	if err := writeCommitHandoff(path, commitHandoff{CheckpointID: "c2", CreatedAt: 1, Tree: "t", Head: "h"}); err != nil {
 		t.Fatal(err)
 	}
-	if got, ok, err := readCommitHandoff(semDir); err != nil || !ok || got.Freeze != nil {
+	if got, ok, err := readCommitHandoff(path); err != nil || !ok || got.Freeze != nil {
 		t.Fatalf("legacy handoff produced freeze = %+v, err=%v", got.Freeze, err)
 	}
 }
@@ -239,7 +233,7 @@ func TestCommitReceipt_FreezeReconstructsPairOnDrain(t *testing.T) {
 		Tree: "stagedtree", Head: "", Freeze: &freeze,
 	}
 	// Promote the freeze-carrying receipt (no checkpoints exist yet).
-	if _, err := promoteToReceipt(semDir, sha, handoff); err != nil {
+	if _, err := promoteToReceipt(semDir, testHandoffPath(t, dir), sha, handoff); err != nil {
 		t.Fatal(err)
 	}
 	if err := drainCommitReceipts(ctx, dir); err != nil {
@@ -307,7 +301,7 @@ func TestLinkReceipt_MismatchedPairingBlocksDrain(t *testing.T) {
 
 	freeze := validFreezePairing("obs-ghost")
 	sha := strings.Repeat("b", 40)
-	if _, err := promoteToReceipt(semDir, sha, commitHandoff{
+	if _, err := promoteToReceipt(semDir, testHandoffPath(t, dir), sha, commitHandoff{
 		CheckpointID: "commit-mismatch", CreatedAt: time.Now().UnixMilli(),
 		Tree: "t", Head: "", Freeze: &freeze,
 	}); err != nil {
@@ -329,7 +323,7 @@ func TestReadCommitHandoff_MalformedIsCorruption(t *testing.T) {
 	if err := os.MkdirAll(semDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	path := util.PreCommitCheckpointPath(semDir)
+	path := filepath.Join(semDir, commitHandoffFile)
 	corrupt := []string{
 		"",                               // empty file
 		"   ",                            // whitespace only
@@ -345,7 +339,7 @@ func TestReadCommitHandoff_MalformedIsCorruption(t *testing.T) {
 		if err := os.WriteFile(path, []byte(c+"\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if _, ok, err := readCommitHandoff(semDir); ok || err == nil {
+		if _, ok, err := readCommitHandoff(path); ok || err == nil {
 			t.Errorf("case %q: ok=%v err=%v, want corruption error", c, ok, err)
 		}
 		if _, serr := os.Stat(path); serr != nil {
@@ -363,7 +357,7 @@ func TestReadCommitHandoff_MalformedIsCorruption(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = os.Chmod(path, 0o644) })
-		if _, ok, err := readCommitHandoff(semDir); ok || err == nil {
+		if _, ok, err := readCommitHandoff(path); ok || err == nil {
 			t.Errorf("unreadable handoff: ok=%v err=%v, want corruption error", ok, err)
 		}
 		if err := os.Chmod(path, 0o644); err != nil {
@@ -372,47 +366,59 @@ func TestReadCommitHandoff_MalformedIsCorruption(t *testing.T) {
 	}
 
 	// Valid four-field and eight-field handoffs parse.
-	if err := writeCommitHandoff(semDir, commitHandoff{CheckpointID: "a", CreatedAt: 1, Tree: "t", Head: "h"}); err != nil {
+	if err := writeCommitHandoff(path, commitHandoff{CheckpointID: "a", CreatedAt: 1, Tree: "t", Head: "h"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok, err := readCommitHandoff(semDir); !ok || err != nil {
+	if _, ok, err := readCommitHandoff(path); !ok || err != nil {
 		t.Errorf("valid 4-field: ok=%v err=%v", ok, err)
 	}
 	fp := validFreezePairing("obs-x")
-	if err := writeCommitHandoff(semDir, commitHandoff{CheckpointID: "a", CreatedAt: 1, Tree: "t", Head: "h", Freeze: &fp}); err != nil {
+	if err := writeCommitHandoff(path, commitHandoff{CheckpointID: "a", CreatedAt: 1, Tree: "t", Head: "h", Freeze: &fp}); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok, err := readCommitHandoff(semDir); !ok || err != nil {
+	if _, ok, err := readCommitHandoff(path); !ok || err != nil {
 		t.Errorf("valid 8-field: ok=%v err=%v", ok, err)
 	}
 }
 
-// With the gate off (default), pre-commit behaves exactly as before: one commit
-// checkpoint, no observation, no freeze ref.
-func TestHandlePreCommit_GateOff_CommitCheckpointOnly(t *testing.T) {
-	dir := initGitRepo(t)
-	ctx := context.Background()
-	enableSemantica(t, ctx, dir)
-	stageFile(t, dir, "a.txt", "hello\n")
-
-	if err := NewPreCommitService().HandlePreCommit(ctx, dir); err != nil {
-		t.Fatalf("pre-commit: %v", err)
+// runFreezePairing writes a commit handoff and runs the workspace freeze
+// pairing for the staged tree, as pre-commit did when the freeze was enabled.
+func runFreezePairing(t *testing.T, ctx context.Context, dir string) bool {
+	t.Helper()
+	repo, err := git.OpenRepo(dir)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if commit := checkpointByTrigger(t, ctx, dir, "commit"); commit == nil {
-		t.Fatal("commit checkpoint missing")
+	tree, err := repo.StagedTree(ctx)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if obs := checkpointByTrigger(t, ctx, dir, "workspace_freeze"); obs != nil {
-		t.Fatal("observation created while gate is off")
+	head, err := repo.HeadOrEmpty(ctx)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if refs := listFreezeRefs(t, ctx, dir); len(refs) != 0 {
-		t.Fatalf("freeze refs = %d, want 0", len(refs))
+	semDir := filepath.Join(dir, ".semantica")
+	h, err := sqlstore.Open(ctx, filepath.Join(semDir, "lineage.db"), sqlstore.DefaultOpenOptions())
+	if err != nil {
+		t.Fatal(err)
 	}
+	defer func() { _ = sqlstore.Close(h) }()
+	repoID, err := sqlstore.EnsureRepository(ctx, h.Queries, repo.Root())
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := testHandoffPath(t, dir)
+	now := time.Now().UnixMilli()
+	base := commitHandoff{CheckpointID: uuid.NewString(), CreatedAt: now, Tree: tree, Head: head}
+	if err := writeCommitHandoff(path, base); err != nil {
+		t.Fatal(err)
+	}
+	return NewPreCommitService().tryPairWorkspaceObservation(ctx, h, repoID, repo.Root(), semDir, path, base, base.CheckpointID, now)
 }
 
-// With the gate on, pre-commit pairs an unlinked observation (lower sequence,
-// pinned cursor) with the commit checkpoint, publishes a freeze ref, and the
-// handoff carries the pairing.
-func TestHandlePreCommit_GateOn_PairsObservation(t *testing.T) {
+// pre-commit no longer creates checkpoints, freezes or handoffs, even with the
+// freeze gate on.
+func TestHandlePreCommit_DoesNothing(t *testing.T) {
 	dir := initGitRepo(t)
 	ctx := context.Background()
 	enableSemantica(t, ctx, dir)
@@ -421,6 +427,32 @@ func TestHandlePreCommit_GateOn_PairsObservation(t *testing.T) {
 
 	if err := NewPreCommitService().HandlePreCommit(ctx, dir); err != nil {
 		t.Fatalf("pre-commit: %v", err)
+	}
+	if cp := checkpointByTrigger(t, ctx, dir, "commit"); cp != nil {
+		t.Fatal("pre-commit created a commit checkpoint")
+	}
+	if obs := checkpointByTrigger(t, ctx, dir, "workspace_freeze"); obs != nil {
+		t.Fatal("pre-commit created an observation")
+	}
+	if refs := listFreezeRefs(t, ctx, dir); len(refs) != 0 {
+		t.Fatalf("freeze refs = %d, want 0", len(refs))
+	}
+	if _, ok, err := readCommitHandoff(testHandoffPath(t, dir)); ok || err != nil {
+		t.Fatalf("pre-commit wrote a handoff: ok=%v err=%v", ok, err)
+	}
+}
+
+// The freeze pairs an unlinked observation (lower sequence, pinned cursor)
+// with the commit checkpoint, publishes a freeze ref, and the handoff carries
+// the pairing.
+func TestWorkspaceFreeze_PairsObservation(t *testing.T) {
+	dir := initGitRepo(t)
+	ctx := context.Background()
+	enableSemantica(t, ctx, dir)
+	stageFile(t, dir, "a.txt", "hello\n")
+
+	if !runFreezePairing(t, ctx, dir) {
+		t.Fatal("freeze pairing did not complete")
 	}
 	obs := checkpointByTrigger(t, ctx, dir, "workspace_freeze")
 	commit := checkpointByTrigger(t, ctx, dir, "commit")
@@ -436,38 +468,34 @@ func TestHandlePreCommit_GateOn_PairsObservation(t *testing.T) {
 	if refs := listFreezeRefs(t, ctx, dir); len(refs) != 1 {
 		t.Fatalf("freeze refs = %d, want 1", len(refs))
 	}
-	h, ok, err := readCommitHandoff(filepath.Join(dir, ".semantica"))
+	h, ok, err := readCommitHandoff(testHandoffPath(t, dir))
 	if err != nil || !ok || h.Freeze == nil || h.Freeze.ObservationID != obs.CheckpointID {
 		t.Fatalf("handoff freeze pairing = %+v, err=%v, want observation %s", h.Freeze, err, obs.CheckpointID)
 	}
 }
 
-// A failing/timed-out freeze falls back to a commit-only checkpoint; the commit
-// proceeds and no observation or freeze ref is left behind.
-func TestHandlePreCommit_GateOn_FreezeFailureFallsBack(t *testing.T) {
+// A failing/timed-out freeze reports no pairing and leaves no observation,
+// freeze ref or freeze pairing in the handoff.
+func TestWorkspaceFreeze_FailureLeavesNothing(t *testing.T) {
 	dir := initGitRepo(t)
 	ctx := context.Background()
 	enableSemantica(t, ctx, dir)
-	t.Setenv("SEMANTICA_WORKSPACE_FREEZE", "1")
 
 	orig := workspaceFreezeDeadline
 	t.Cleanup(func() { workspaceFreezeDeadline = orig })
 	workspaceFreezeDeadline = time.Nanosecond // expire the freeze before it captures
 
 	stageFile(t, dir, "a.txt", "hello\n")
-	if err := NewPreCommitService().HandlePreCommit(ctx, dir); err != nil {
-		t.Fatalf("pre-commit: %v", err)
+	if runFreezePairing(t, ctx, dir) {
+		t.Fatal("freeze pairing reported success despite expired deadline")
 	}
 	if obs := checkpointByTrigger(t, ctx, dir, "workspace_freeze"); obs != nil {
 		t.Fatal("observation created despite freeze failure")
 	}
-	if commit := checkpointByTrigger(t, ctx, dir, "commit"); commit == nil {
-		t.Fatal("commit checkpoint missing; commit path must proceed")
-	}
 	if refs := listFreezeRefs(t, ctx, dir); len(refs) != 0 {
 		t.Fatalf("freeze refs = %d, want 0 after failed freeze", len(refs))
 	}
-	if h, ok, err := readCommitHandoff(filepath.Join(dir, ".semantica")); err != nil || !ok || h.Freeze != nil {
+	if h, ok, err := readCommitHandoff(testHandoffPath(t, dir)); err != nil || !ok || h.Freeze != nil {
 		t.Fatalf("handoff carried freeze after failure: %+v, err=%v", h.Freeze, err)
 	}
 }

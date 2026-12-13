@@ -762,15 +762,11 @@ func readRecentCommits(ctx context.Context, repoPath string, sessionStart time.T
 	return commits, nil
 }
 
-// stripSemanticaTrailers removes any trailing Semantica-* trailer
-// lines (e.g. "Semantica-Checkpoint: <uuid>" written by the
-// post-commit hook) from a commit body. Filters contiguous
-// Semantica-trailer lines at the bottom only, plus any blank
-// separator lines they leave behind; non-Semantica trailers
-// (Co-Authored-By, Signed-off-by, etc.) are preserved. The first
-// non-Semantica, non-blank line stops the walk, so prose that
-// happens to mention "Semantica-Checkpoint" mid-body is
-// untouched.
+// stripSemanticaTrailers removes trailing "Semantica-Session: <id>"
+// trailer lines from a commit body, plus any blank separator lines
+// they leave behind. Other trailers (Co-Authored-By, Signed-off-by,
+// etc.) are preserved, and the first other non-blank line stops the
+// walk, so prose that mentions the trailer mid-body is untouched.
 func stripSemanticaTrailers(body string) string {
 	if body == "" {
 		return body
@@ -783,42 +779,12 @@ func stripSemanticaTrailers(body string) string {
 			end--
 			continue
 		}
-		if !isSemanticaTrailer(line) {
+		if !strings.HasPrefix(line, "Semantica-Session:") {
 			break
 		}
 		end--
 	}
 	return strings.TrimRight(strings.Join(lines[:end], "\n"), "\n")
-}
-
-// isSemanticaTrailer reports whether a line matches the
-// "Semantica-<Token>: <value>" trailer shape. The token must be
-// non-empty and contain only alnum or hyphen; the colon must
-// appear immediately after the token. Defensive about prefix
-// collisions (e.g. "Semantica-suggested-prose:" would match by
-// design, but free-form "Semantica is great" would not because
-// there is no token-then-colon).
-func isSemanticaTrailer(line string) bool {
-	const prefix = "Semantica-"
-	if !strings.HasPrefix(line, prefix) {
-		return false
-	}
-	rest := line[len(prefix):]
-	colon := strings.IndexByte(rest, ':')
-	if colon <= 0 {
-		return false
-	}
-	token := rest[:colon]
-	for _, r := range token {
-		alnumOrHyphen := (r >= 'a' && r <= 'z') ||
-			(r >= 'A' && r <= 'Z') ||
-			(r >= '0' && r <= '9') ||
-			r == '-'
-		if !alnumOrHyphen {
-			return false
-		}
-	}
-	return true
 }
 
 // readUncommittedWork returns the `git status --short` file list and

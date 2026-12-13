@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [0.7.3] - Unreleased
 
+### Changed
+
+- Commits get a single `Semantica-Session` trailer instead of `Semantica-Checkpoint`, attribution and diagnostics trailers. It is added even with `git commit --no-verify`; `semantica set trailers` turns it on or off.
+
+### Removed
+
+- Semantica no longer installs `pre-commit` or `commit-msg` hooks, and no longer prints an attribution summary after `git commit`.
+
 ### Security
 
 - Secrets in nested tool data, step summaries and subagent prompts and results are now redacted before upload; earlier versions could upload them unredacted.

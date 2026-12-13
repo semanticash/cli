@@ -133,7 +133,13 @@ func TestEnable_InstallsGitHooks(t *testing.T) {
 		hooksDir = filepath.Join(dir, hooksDir)
 	}
 
-	for _, hookName := range []string{"pre-commit", "post-commit", "commit-msg"} {
+	for _, hookName := range []string{"pre-commit", "commit-msg"} {
+		if _, err := os.Stat(filepath.Join(hooksDir, hookName)); !os.IsNotExist(err) {
+			t.Errorf("hook %s installed, want none (stat err=%v)", hookName, err)
+		}
+	}
+
+	for _, hookName := range []string{"prepare-commit-msg", "post-commit"} {
 		hookPath := filepath.Join(hooksDir, hookName)
 		data, err := os.ReadFile(hookPath)
 		if err != nil {

@@ -20,8 +20,8 @@ Examples:
   semantica set                              Show current settings
   semantica set auto-playbook enabled        Enable auto-playbook
   semantica set auto-playbook disabled       Disable auto-playbook
-  semantica set trailers enabled             Enable attribution & diagnostics trailers
-  semantica set trailers disabled            Disable attribution & diagnostics trailers`,
+  semantica set trailers enabled             Add the Semantica-Session trailer to commits
+  semantica set trailers disabled            Stop adding the Semantica-Session trailer`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 0 {
 				return cmd.Help()
@@ -87,8 +87,8 @@ Examples:
 func newSetTrailersCmd(rootOpts *RootOptions) *cobra.Command {
 	return &cobra.Command{
 		Use:       "trailers <enabled|disabled>",
-		Short:     "Enable or disable attribution and diagnostics commit trailers",
-		Long:      "Controls whether Semantica-Attribution and Semantica-Diagnostics trailers are appended to commits. Semantica-Checkpoint is always included.",
+		Short:     "Enable or disable the Semantica-Session commit trailer",
+		Long:      "Controls whether commits get a Semantica-Session trailer, which links each commit to its checkpoint. Commits still get a checkpoint when it is disabled.",
 		Args:      cobra.ExactArgs(1),
 		ValidArgs: []string{"enabled", "disabled", "on", "off", "true", "false"},
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -116,7 +116,7 @@ func newSetTrailersCmd(rootOpts *RootOptions) *cobra.Command {
 				_, _ = fmt.Fprintln(out, "Git Trailers: enabled")
 			case "disabled", "false", "off":
 				s.Trailers = &boolFalse
-				_, _ = fmt.Fprintln(out, "Git Trailers: disabled (checkpoint-only)")
+				_, _ = fmt.Fprintln(out, "Git Trailers: disabled")
 			default:
 				return fmt.Errorf("invalid value: %q (use enabled/disabled)", args[0])
 			}
