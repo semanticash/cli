@@ -53,16 +53,17 @@ func (s *PrepareCommitMsgService) Run(ctx context.Context, repoPath, msgFile, so
 		return nil
 	}
 
+	if isRebasing(gitDir) {
+		// A rebase changes nothing: a replayed commit keeps its message and gets
+		// no handoff. Linking rewritten commits is left to rewrite handling.
+		return nil
+	}
+
 	// Only an amend keeps the message's ID: git passes source "commit" with the
 	// literal "HEAD". Every other message (-m, -F, -c/-C <commit>, squash, a
 	// template) gets a new ID, so two commits never share one. git gives
 	// `commit -C HEAD` the same arguments as --amend, so it keeps the ID.
 	existing := sessionTrailerID(string(msg))
-	if existing != "" && isRebasing(gitDir) {
-		// A rebased commit keeps its ID and gets no handoff; linking the
-		// rewritten commit is left to rewrite handling.
-		return nil
-	}
 	keep := existing != "" && source == "commit" && fromCommit == "HEAD"
 	id := existing
 	if !keep {

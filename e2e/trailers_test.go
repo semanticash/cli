@@ -241,6 +241,28 @@ func TestRebaseKeepsSessionIDUnlinked(t *testing.T) {
 	}
 }
 
+// A commit made before enable has no trailer; replaying it in a rebase adds
+// none and creates no checkpoint.
+func TestRebaseLeavesUntrailedCommitAlone(t *testing.T) {
+	dir, env := initGitRepo(t)
+	base := strings.TrimSpace(runGit(t, env, dir, "branch", "--show-current"))
+	runGit(t, env, dir, "checkout", "-b", "feat")
+	commitFile(t, env, dir, "b.txt", "b\n", "add b")
+	runGit(t, env, dir, "checkout", base)
+
+	enableRepo(t, env, dir)
+	commitFile(t, env, dir, "m.txt", "m\n", "main change")
+	runGit(t, env, dir, "checkout", "feat")
+	runGit(t, env, dir, "rebase", base)
+
+	if ids := sessionTrailers(t, env, dir); len(ids) != 0 {
+		t.Errorf("rebased commit got session trailers %q", ids)
+	}
+	if got := checkpointForCommit(t, env, dir, head(t, env, dir)); got != "" {
+		t.Errorf("rebased commit linked to checkpoint %s, want none", got)
+	}
+}
+
 // The editor sees the trailer below the subject line, not inside it.
 func TestEditorCommitKeepsSubjectSeparate(t *testing.T) {
 	dir, env := initGitRepo(t)

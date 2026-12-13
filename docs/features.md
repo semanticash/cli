@@ -92,7 +92,7 @@ The `prepare-commit-msg` hook creates the checkpoint ID, adds the trailer and re
 
 - **Amend** keeps the commit's existing ID.
 - **Every other commit** gets a new ID, so two commits never share one. This includes messages reused with `git commit -c`, `-C <commit>` or `-F`, cherry-picks and `git merge --squash`. A message's existing `Semantica-Session` trailer is replaced, and the squashed commits' lines, which Git indents in the message body, are left as they are.
-- **Rebase** keeps each commit's ID. The rewritten commit is not linked to the checkpoint yet; the checkpoint stays linked to the original commit.
+- **Rebase**: during a rebase the hook changes nothing, so each commit keeps its message as it was. The rewritten commit is not linked to the checkpoint yet; the checkpoint stays linked to the original commit.
 - **Merge commits** get no trailer.
 
 ### Turning it off
