@@ -45,6 +45,7 @@ Rules:
 - Summarize by logical change, not commit-by-commit
 - Be specific about what changed and why, not vague
 - Do not mention AI, tools, or automation
+- Never include secrets such as API keys, tokens, passwords or private keys, even if they appear in the input
 - Do not wrap the JSON in markdown code blocks
 - Return ONLY the JSON object`
 

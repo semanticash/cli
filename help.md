@@ -131,7 +131,7 @@ The `--generate` flag spawns a background LLM call. Run `explain` again after a 
 
 ### `semantica suggest commit`
 
-Generates a concise commit message from all uncommitted changes (staged, unstaged, and untracked). Most suggestions are a single sentence, but broader diffs may use two short adjacent sentences on the same line. Analyzes the diff and recent AI session context using Claude Code, run with no tools, MCP servers or hooks. Copies the result to the clipboard automatically.
+Generates a concise commit message from all uncommitted changes (staged, unstaged, and untracked). Most suggestions are a single sentence, but broader diffs may use two short adjacent sentences on the same line. Analyzes the diff and recent AI session context using the first available LLM provider (Claude Code, Cursor CLI, Gemini CLI, or Copilot CLI). Copies the result to the clipboard automatically.
 
 ```bash
 semantica suggest commit

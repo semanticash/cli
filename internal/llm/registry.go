@@ -109,6 +109,10 @@ func (r *WriterRegistry) GenerateText(ctx context.Context, prompt string) (*Gene
 			lastErr = chainErr(lastErr, w.Name(), err)
 			continue
 		}
+		if text, err = r.redactResponse(text); err != nil {
+			lastErr = chainErr(lastErr, w.Name(), err)
+			continue
+		}
 
 		return &GenerateTextResult{
 			Text:     text,
@@ -150,6 +154,11 @@ func (r *WriterRegistry) Generate(ctx context.Context, prompt string) (*Generate
 			lastErr = chainErr(lastErr, w.Name(), err)
 			continue
 		}
+		// Redact before parsing: parse errors quote the response.
+		if text, err = r.redactResponse(text); err != nil {
+			lastErr = chainErr(lastErr, w.Name(), err)
+			continue
+		}
 
 		narrative, err := parseNarrativeJSON(text)
 		if err != nil {
@@ -170,23 +179,24 @@ func (r *WriterRegistry) Generate(ctx context.Context, prompt string) (*Generate
 	return nil, r.notInstalledError()
 }
 
+// redactResponse scrubs secrets from a writer's response. Generated text goes
+// into commit messages, PR descriptions and uploaded playbooks, and an agent
+// may have copied a secret from the input or from a file it read. A response
+// that cannot be redacted counts as that writer failing.
+func (r *WriterRegistry) redactResponse(text string) (string, error) {
+	redacted, err := r.redactor(text)
+	if err != nil {
+		return "", fmt.Errorf("response redaction failed: %w", err)
+	}
+	return redacted, nil
+}
+
 // chainErr appends a named writer failure to the error chain.
 func chainErr(prev error, writerName string, err error) error {
 	if prev != nil {
 		return fmt.Errorf("%s: %w (after %v)", writerName, err, prev)
 	}
 	return fmt.Errorf("%s: %w", writerName, err)
-}
-
-// CheckInstalled returns nil when at least one writer's CLI is installed,
-// and otherwise the error naming the CLIs to install.
-func (r *WriterRegistry) CheckInstalled() error {
-	for _, w := range r.writers {
-		if w.Find() != "" {
-			return nil
-		}
-	}
-	return r.notInstalledError()
 }
 
 // notInstalledError reports the registered CLIs that can satisfy the request.
