@@ -337,6 +337,20 @@ func TestRedactAndStoreResponse(t *testing.T) {
 	if strings.Contains(string(stored), secret) {
 		t.Error("raw secret reached the content-addressed store")
 	}
+
+	// The bundle summary is derived from the redacted text, not the raw text.
+	webhook := fakeSlackWebhook()
+	hooked := RedactAndStoreResponse(ctx, w.bs, "evt-4", "Posted to "+webhook, 800)
+	if hooked.Status != responseComplete {
+		t.Fatalf("status = %q, want complete", hooked.Status)
+	}
+	stored, err = w.bs.Get(ctx, hooked.Hash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(stored), webhook) || strings.Contains(hooked.Summary, webhook) {
+		t.Errorf("secret reached the stored response or its summary: %s / %q", stored, hooked.Summary)
+	}
 }
 
 // Hook-provided responses take precedence over transcript extraction.

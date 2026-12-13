@@ -150,6 +150,35 @@ func TestAssembleManifestChecks_FailedSurfacedAsWarn(t *testing.T) {
 	}
 }
 
+// Bundle and step provenance redaction failures are grouped by kind, without
+// the field-level detail that follows.
+func TestAssembleManifestChecks_GroupsRedactionFailuresByKind(t *testing.T) {
+	rows := []sqldb.ListFailedManifestReasonsRow{
+		{LastError: "redaction failed: bundle: redact bundle: steps: unmarshal: unexpected JSON type", Count: 2},
+		{LastError: "redaction failed: bundle: redact bundle: steps[0].summary: apply: detector init", Count: 1},
+		{LastError: "redaction failed: step_provenance: redact step_provenance: tool_response.content[0].text: apply: detector init", Count: 1},
+	}
+	checks := assembleManifestChecks(map[string]int64{"failed": 4}, rows)
+
+	want := map[string]bool{
+		`"redaction failed: bundle" (3)`:          false,
+		`"redaction failed: step_provenance" (1)`: false,
+	}
+	for _, c := range checks {
+		if _, ok := want[c.Message]; ok {
+			want[c.Message] = true
+			if c.Remediation == "" {
+				t.Errorf("%s: missing remediation", c.Message)
+			}
+		}
+	}
+	for msg, seen := range want {
+		if !seen {
+			t.Errorf("missing check %s; got %+v", msg, checks)
+		}
+	}
+}
+
 func TestAssembleManifestChecks_TruncatesPastShowLimit(t *testing.T) {
 	rows := []sqldb.ListFailedManifestReasonsRow{
 		{LastError: "a: 1", Count: 5},
