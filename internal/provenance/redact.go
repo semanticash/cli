@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"path/filepath"
@@ -17,7 +18,11 @@ import (
 
 // UploadTransformVersion tracks the current redaction/normalization rules.
 // Increment when the transform output changes for the same input.
-const UploadTransformVersion = 1
+const UploadTransformVersion = 2
+
+// pathKeys name fields that hold file paths. Their values are made
+// repo-relative before redaction, at any nesting level.
+var pathKeys = map[string]bool{"cwd": true, "file_path": true, "filePath": true, "path": true}
 
 // RedactForUpload transforms a raw CAS blob into an upload-safe artifact.
 // Applies path normalization and secret redaction based on the object kind.
@@ -56,18 +61,17 @@ func DeriveUploadHash(blob []byte, kind string, repoRoot string) (uploadHash str
 func redactPrompt(blob []byte) ([]byte, error) {
 	redacted, err := redact.Bytes(blob)
 	if err != nil {
-		slog.Warn("provenance: redaction failed", "kind", "prompt", "reason", "apply", "err", err)
-		return nil, fmt.Errorf("redact prompt: %w", err)
+		return nil, redactFailure("prompt", "", "apply", err)
 	}
 	return redacted, nil
 }
 
-// redactBundle normalizes paths in the bundle JSON.
+// redactBundle normalizes paths and redacts the bundle's free-text summaries.
+// Other bundle fields are IDs, hashes, timestamps and fixed values.
 func redactBundle(blob []byte, repoRoot string) ([]byte, error) {
 	var bundle map[string]json.RawMessage
 	if err := json.Unmarshal(blob, &bundle); err != nil {
-		slog.Warn("provenance: redaction failed", "kind", "bundle", "reason", "unmarshal", "err", err)
-		return nil, fmt.Errorf("redact bundle: unmarshal: %w", err)
+		return nil, redactFailure("bundle", "", "unmarshal", safeJSONError(err))
 	}
 
 	// Normalize cwd to repo-relative.
@@ -83,103 +87,261 @@ func redactBundle(blob []byte, repoRoot string) ([]byte, error) {
 	// Drop transcript_ref (local-only path).
 	delete(bundle, "transcript_ref")
 
-	// Normalize file_paths in steps.
-	if stepsRaw, ok := bundle["steps"]; ok {
+	// A steps or response value of the wrong shape fails the bundle, so a
+	// summary cannot be skipped unredacted.
+	if stepsRaw, ok := bundle["steps"]; ok && !isJSONNull(stepsRaw) {
 		var steps []map[string]json.RawMessage
-		if json.Unmarshal(stepsRaw, &steps) == nil {
-			for i := range steps {
-				if fpRaw, ok := steps[i]["file_paths"]; ok {
-					var paths []string
-					if json.Unmarshal(fpRaw, &paths) == nil {
-						for j := range paths {
-							paths[j] = normalizePath(paths[j], repoRoot)
-						}
-						normalized, _ := json.Marshal(paths)
-						steps[i]["file_paths"] = normalized
+		if err := json.Unmarshal(stepsRaw, &steps); err != nil {
+			return nil, redactFailure("bundle", "steps", "unmarshal", safeJSONError(err))
+		}
+		for i := range steps {
+			if fpRaw, ok := steps[i]["file_paths"]; ok {
+				var paths []string
+				if json.Unmarshal(fpRaw, &paths) == nil {
+					for j := range paths {
+						paths[j] = normalizePath(paths[j], repoRoot)
 					}
+					normalized, _ := json.Marshal(paths)
+					steps[i]["file_paths"] = normalized
 				}
 			}
-			normalizedSteps, _ := json.Marshal(steps)
-			bundle["steps"] = normalizedSteps
+			if sumRaw, ok := steps[i]["summary"]; ok {
+				field := fmt.Sprintf("steps[%d].summary", i)
+				redacted, err := redactValue(sumRaw, "", field)
+				if err != nil {
+					return nil, walkFailure("bundle", err)
+				}
+				steps[i]["summary"] = redacted
+			}
 		}
+		normalizedSteps, err := json.Marshal(steps)
+		if err != nil {
+			return nil, redactFailure("bundle", "steps", "marshal", err)
+		}
+		bundle["steps"] = normalizedSteps
+	}
+
+	if respRaw, ok := bundle["response"]; ok && !isJSONNull(respRaw) {
+		var resp map[string]json.RawMessage
+		if err := json.Unmarshal(respRaw, &resp); err != nil {
+			return nil, redactFailure("bundle", "response", "unmarshal", safeJSONError(err))
+		}
+		if sumRaw, ok := resp["summary"]; ok {
+			redacted, err := redactValue(sumRaw, "", "response.summary")
+			if err != nil {
+				return nil, walkFailure("bundle", err)
+			}
+			resp["summary"] = redacted
+		}
+		normalizedResp, err := json.Marshal(resp)
+		if err != nil {
+			return nil, redactFailure("bundle", "response", "marshal", err)
+		}
+		bundle["response"] = normalizedResp
 	}
 
 	return json.Marshal(bundle)
 }
 
-// redactStepProvenance normalizes paths and redacts secrets in a step
-// provenance blob. Handles both nested fields (tool_input/tool_response)
-// and top-level fields (cwd, transcript_path, file_path) that some
-// providers include.
+// redactStepProvenance normalizes paths and redacts every string value in a
+// step provenance blob. Tool payloads vary by provider and version, so any
+// field at any depth can carry a secret; no key is trusted.
 func redactStepProvenance(blob []byte, repoRoot string) ([]byte, error) {
 	var obj map[string]json.RawMessage
 	if err := json.Unmarshal(blob, &obj); err != nil {
-		slog.Warn("provenance: redaction failed", "kind", "step_provenance", "reason", "unmarshal", "err", err)
-		return nil, fmt.Errorf("redact step_provenance: unmarshal: %w", err)
+		return nil, redactFailure("step_provenance", "", "unmarshal", safeJSONError(err))
 	}
 
-	// Drop or normalize top-level local-only fields.
-	for _, key := range []string{"transcript_path", "transcript_ref"} {
-		delete(obj, key)
+	// Local transcript locations are never uploaded.
+	delete(obj, "transcript_path")
+	delete(obj, "transcript_ref")
+
+	out, err := redactObject(obj, repoRoot, "")
+	if err != nil {
+		return nil, walkFailure("step_provenance", err)
+	}
+	return out, nil
+}
+
+// walkError records where a JSON walk failed. It names the field, never
+// its value, because the message is logged and stored locally.
+type walkError struct {
+	field  string
+	reason string
+	err    error
+}
+
+func (e *walkError) Error() string { return e.field + ": " + e.reason + ": " + e.err.Error() }
+func (e *walkError) Unwrap() error { return e.err }
+
+// redactValue redacts every string in a JSON value, recursively. Numbers,
+// booleans and null pass through with their original text.
+func redactValue(raw json.RawMessage, repoRoot, field string) (json.RawMessage, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return nil, &walkError{field: field, reason: "unmarshal", err: errors.New("empty value")}
 	}
 
-	// Normalize top-level path fields.
-	for _, key := range []string{"cwd", "file_path", "filePath", "path"} {
-		if v, ok := obj[key]; ok {
+	switch trimmed[0] {
+	case '{':
+		var obj map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &obj); err != nil {
+			return nil, &walkError{field: field, reason: "unmarshal", err: safeJSONError(err)}
+		}
+		return redactObject(obj, repoRoot, field)
+	case '[':
+		var elements []json.RawMessage
+		if err := json.Unmarshal(raw, &elements); err != nil {
+			return nil, &walkError{field: field, reason: "unmarshal", err: safeJSONError(err)}
+		}
+		if lines, ok := stringElements(elements); ok {
+			return redactStringArray(raw, elements, lines, field)
+		}
+		for i, el := range elements {
+			redacted, err := redactValue(el, repoRoot, fmt.Sprintf("%s[%d]", field, i))
+			if err != nil {
+				return nil, err
+			}
+			elements[i] = redacted
+		}
+		out, err := json.Marshal(elements)
+		if err != nil {
+			return nil, &walkError{field: field, reason: "marshal", err: err}
+		}
+		return out, nil
+	case '"':
+		var s string
+		if err := json.Unmarshal(raw, &s); err != nil {
+			return nil, &walkError{field: field, reason: "unmarshal", err: safeJSONError(err)}
+		}
+		redacted, err := redact.String(s)
+		if err != nil {
+			return nil, &walkError{field: field, reason: "apply", err: err}
+		}
+		if redacted == s {
+			return raw, nil
+		}
+		out, err := json.Marshal(redacted)
+		if err != nil {
+			return nil, &walkError{field: field, reason: "marshal", err: err}
+		}
+		return out, nil
+	default:
+		if !json.Valid(trimmed) {
+			return nil, &walkError{field: field, reason: "unmarshal", err: errors.New("invalid JSON")}
+		}
+		return raw, nil
+	}
+}
+
+// stringElements decodes an array whose elements are all strings.
+func stringElements(elements []json.RawMessage) ([]string, bool) {
+	if len(elements) == 0 {
+		return nil, false
+	}
+	lines := make([]string, len(elements))
+	for i, el := range elements {
+		trimmed := bytes.TrimSpace(el)
+		if len(trimmed) == 0 || trimmed[0] != '"' || json.Unmarshal(trimmed, &lines[i]) != nil {
+			return nil, false
+		}
+	}
+	return lines, true
+}
+
+// redactStringArray scans a string array as lines, so a secret split across
+// elements, such as a key in patch lines, is found. A secret that cannot be
+// removed line by line fails the walk.
+func redactStringArray(raw json.RawMessage, elements []json.RawMessage, lines []string, field string) (json.RawMessage, error) {
+	redacted, err := redactHunkLines(lines)
+	if err != nil {
+		return nil, &walkError{field: field, reason: "apply", err: err}
+	}
+	changed := false
+	for i := range lines {
+		if redacted[i] == lines[i] {
+			continue
+		}
+		encoded, err := json.Marshal(redacted[i])
+		if err != nil {
+			return nil, &walkError{field: fmt.Sprintf("%s[%d]", field, i), reason: "marshal", err: err}
+		}
+		elements[i] = encoded
+		changed = true
+	}
+	if !changed {
+		return raw, nil
+	}
+	out, err := json.Marshal(elements)
+	if err != nil {
+		return nil, &walkError{field: field, reason: "marshal", err: err}
+	}
+	return out, nil
+}
+
+// redactObject normalizes path fields, then redacts every value. Paths are
+// normalized first so they come out repo-relative before the scanner sees them.
+func redactObject(obj map[string]json.RawMessage, repoRoot, field string) (json.RawMessage, error) {
+	for key, v := range obj {
+		child := key
+		if field != "" {
+			child = field + "." + key
+		}
+		if pathKeys[key] {
 			var s string
 			if json.Unmarshal(v, &s) == nil && s != "" {
-				s = normalizePath(s, repoRoot)
-				normalized, _ := json.Marshal(s)
-				obj[key] = normalized
+				v, _ = json.Marshal(normalizePath(s, repoRoot))
 			}
 		}
-	}
-
-	// Redact top-level string fields that may contain secrets.
-	for _, key := range []string{"command", "stdout", "stderr"} {
-		if v, ok := obj[key]; ok {
-			var s string
-			if json.Unmarshal(v, &s) == nil && s != "" {
-				redacted, err := redact.String(s)
-				if err != nil {
-					slog.Warn("provenance: redaction failed", "kind", "step_provenance", "reason", "apply", "field", key, "err", err)
-					return nil, fmt.Errorf("redact step_provenance: top-level %s: %w", key, err)
-				}
-				r, _ := json.Marshal(redacted)
-				obj[key] = r
-			}
-		}
-	}
-
-	// Normalize and redact nested tool_input fields.
-	if inputRaw, ok := obj["tool_input"]; ok {
-		redacted, err := redactToolFields(inputRaw, repoRoot)
+		redacted, err := redactValue(v, repoRoot, child)
 		if err != nil {
-			return nil, fmt.Errorf("redact step_provenance: tool_input: %w", err)
+			return nil, err
 		}
-		obj["tool_input"] = redacted
+		obj[key] = redacted
 	}
-
-	// Normalize and redact nested tool_response fields.
-	if respRaw, ok := obj["tool_response"]; ok {
-		redacted, err := redactToolFields(respRaw, repoRoot)
-		if err != nil {
-			return nil, fmt.Errorf("redact step_provenance: tool_response: %w", err)
-		}
-		obj["tool_response"] = redacted
+	out, err := json.Marshal(obj)
+	if err != nil {
+		return nil, &walkError{field: field, reason: "marshal", err: err}
 	}
+	return out, nil
+}
 
-	// Canonical multi-file shape. Each entry carries file-edit content
-	// fields and an entry-local path.
-	if filesRaw, ok := obj["files"]; ok {
-		redacted, err := redactFilesArray(filesRaw, repoRoot)
-		if err != nil {
-			return nil, fmt.Errorf("redact step_provenance: files: %w", err)
-		}
-		obj["files"] = redacted
+// walkFailure logs and wraps a failed walk for kind.
+func walkFailure(kind string, err error) error {
+	var we *walkError
+	if errors.As(err, &we) {
+		return redactFailure(kind, we.field, we.reason, we.err)
 	}
+	return redactFailure(kind, "", "apply", err)
+}
 
-	return json.Marshal(obj)
+// redactFailure logs and returns a redaction error. Callers pass errors that
+// do not contain payload content; see safeJSONError.
+func redactFailure(kind, field, reason string, err error) error {
+	slog.Warn("provenance: redaction failed", "kind", kind, "reason", reason, "field", field, "err", err)
+	// The sync layer prefixes the kind when it records the failure.
+	if field == "" {
+		return fmt.Errorf("%s: %w", reason, err)
+	}
+	return fmt.Errorf("%s: %s: %w", field, reason, err)
+}
+
+// safeJSONError describes a decode failure without echoing input. JSON
+// syntax and type errors can quote part of the offending value.
+func safeJSONError(err error) error {
+	var syntaxErr *json.SyntaxError
+	if errors.As(err, &syntaxErr) {
+		return fmt.Errorf("invalid JSON at offset %d", syntaxErr.Offset)
+	}
+	var typeErr *json.UnmarshalTypeError
+	if errors.As(err, &typeErr) {
+		return errors.New("unexpected JSON type")
+	}
+	return errors.New("invalid JSON")
+}
+
+func isJSONNull(raw json.RawMessage) bool {
+	return string(bytes.TrimSpace(raw)) == "null"
 }
 
 // redactToolDelta scrubs command summaries and hunk lines in a canonical delta.
@@ -187,8 +349,8 @@ func redactStepProvenance(blob []byte, repoRoot string) ([]byte, error) {
 func redactToolDelta(blob []byte, _ string) ([]byte, error) {
 	delta, err := toolsnap.ParseDelta(blob)
 	if err != nil {
-		slog.Warn("provenance: redaction failed", "kind", "tool_delta", "reason", "parse", "err", err)
-		return nil, fmt.Errorf("redact tool_delta: parse: %w", err)
+		// Parse errors can quote input, so only the failure is reported.
+		return nil, redactFailure("tool_delta", "", "parse", errors.New("invalid tool delta"))
 	}
 
 	for i := range delta.ToolUses {
@@ -197,8 +359,7 @@ func redactToolDelta(blob []byte, _ string) ([]byte, error) {
 		}
 		redacted, err := redact.String(delta.ToolUses[i].CommandSummary)
 		if err != nil {
-			slog.Warn("provenance: redaction failed", "kind", "tool_delta", "reason", "apply", "field", "command_summary", "err", err)
-			return nil, fmt.Errorf("redact tool_delta: command_summary: %w", err)
+			return nil, redactFailure("tool_delta", fmt.Sprintf("tool_uses[%d].command_summary", i), "apply", err)
 		}
 		delta.ToolUses[i].CommandSummary = redacted
 	}
@@ -207,18 +368,17 @@ func redactToolDelta(blob []byte, _ string) ([]byte, error) {
 		for j := range delta.Files[i].Hunks {
 			h := &delta.Files[i].Hunks[j]
 			if h.OldLines, err = redactHunkLines(h.OldLines); err != nil {
-				return nil, fmt.Errorf("redact tool_delta: files[%d].hunks[%d].old_lines: %w", i, j, err)
+				return nil, redactFailure("tool_delta", fmt.Sprintf("files[%d].hunks[%d].old_lines", i, j), "apply", err)
 			}
 			if h.NewLines, err = redactHunkLines(h.NewLines); err != nil {
-				return nil, fmt.Errorf("redact tool_delta: files[%d].hunks[%d].new_lines: %w", i, j, err)
+				return nil, redactFailure("tool_delta", fmt.Sprintf("files[%d].hunks[%d].new_lines", i, j), "apply", err)
 			}
 		}
 	}
 
 	out, err := delta.CanonicalBytes()
 	if err != nil {
-		slog.Warn("provenance: redaction failed", "kind", "tool_delta", "reason", "canonicalize", "err", err)
-		return nil, fmt.Errorf("redact tool_delta: canonicalize: %w", err)
+		return nil, redactFailure("tool_delta", "", "canonicalize", errors.New("invalid tool delta"))
 	}
 	return out, nil
 }
@@ -251,153 +411,13 @@ func redactHunkLines(lines []string) ([]string, error) {
 		return nil, err
 	}
 	if residual != rejoined {
-		slog.Warn("provenance: redaction failed", "kind", "tool_delta", "reason", "multiline_secret")
-		return nil, fmt.Errorf("tool_delta: secret spans hunk line boundary")
+		return nil, errSecretSpansLines
 	}
 	return out, nil
 }
 
-// redactFilesArray walks the canonical files[] wrapper and runs
-// redactToolFields on every element. Canonical entries are objects,
-// but non-object entries are scanned too so malformed producer output
-// cannot bypass redaction.
-func redactFilesArray(raw json.RawMessage, repoRoot string) (json.RawMessage, error) {
-	var entries []json.RawMessage
-	if err := json.Unmarshal(raw, &entries); err != nil {
-		slog.Warn("provenance: redaction failed", "kind", "step_provenance", "reason", "unmarshal", "field", "files", "err", err)
-		return nil, fmt.Errorf("files: unmarshal: %w", err)
-	}
-	for i, entry := range entries {
-		redacted, err := redactToolFields(entry, repoRoot)
-		if err != nil {
-			return nil, fmt.Errorf("files[%d]: %w", i, err)
-		}
-		entries[i] = redacted
-	}
-	out, err := json.Marshal(entries)
-	if err != nil {
-		return nil, fmt.Errorf("files: marshal: %w", err)
-	}
-	return out, nil
-}
-
-// redactToolFields normalizes paths and redacts secret content in a
-// tool_input or tool_response JSON value. Providers may store these
-// fields as objects, arrays, or scalar values.
-func redactToolFields(raw json.RawMessage, repoRoot string) (json.RawMessage, error) {
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 {
-		return raw, nil
-	}
-
-	switch trimmed[0] {
-	case '{':
-		return redactToolFieldsObject(raw, repoRoot)
-	case '[':
-		return redactToolFieldsArray(raw, repoRoot)
-	case '"':
-		return redactToolFieldsString(raw)
-	default:
-		// Numbers, booleans, and null do not need redaction, but still
-		// need to parse as valid JSON.
-		var v any
-		if err := json.Unmarshal(raw, &v); err != nil {
-			slog.Warn("provenance: redaction failed", "kind", "step_provenance", "reason", "unmarshal", "field", "tool_fields", "err", err)
-			return nil, fmt.Errorf("tool_fields: unmarshal: %w", err)
-		}
-		return raw, nil
-	}
-}
-
-func redactToolFieldsObject(raw json.RawMessage, repoRoot string) (json.RawMessage, error) {
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &fields); err != nil {
-		slog.Warn("provenance: redaction failed", "kind", "step_provenance", "reason", "unmarshal", "field", "tool_fields_object", "err", err)
-		return nil, fmt.Errorf("tool_fields object: unmarshal: %w", err)
-	}
-
-	// Path fields: normalize to repo-relative.
-	for _, key := range []string{"file_path", "path", "filePath"} {
-		if v, ok := fields[key]; ok {
-			var s string
-			if json.Unmarshal(v, &s) == nil && s != "" {
-				s = normalizePath(s, repoRoot)
-				normalized, _ := json.Marshal(s)
-				fields[key] = normalized
-			}
-		}
-	}
-
-	// Content fields: redact secrets in nested tool payloads and
-	// canonical files[] entries.
-	for _, key := range []string{
-		"content", "file_text", "new_string", "old_string",
-		"new_str", "old_str", "newString", "oldString",
-		"new_text", "old_text",
-		"command", "stdout", "stderr",
-		"originalFile", "newContent", "originalContent",
-	} {
-		if v, ok := fields[key]; ok {
-			var s string
-			if json.Unmarshal(v, &s) == nil && s != "" {
-				redacted, err := redact.String(s)
-				if err != nil {
-					slog.Warn("provenance: redaction failed", "kind", "step_provenance", "reason", "apply", "field", key, "err", err)
-					return nil, fmt.Errorf("tool_fields object: %s: %w", key, err)
-				}
-				r, _ := json.Marshal(redacted)
-				fields[key] = r
-			}
-		}
-	}
-
-	result, err := json.Marshal(fields)
-	if err != nil {
-		return nil, fmt.Errorf("tool_fields object: marshal: %w", err)
-	}
-	return result, nil
-}
-
-func redactToolFieldsArray(raw json.RawMessage, repoRoot string) (json.RawMessage, error) {
-	var elements []json.RawMessage
-	if err := json.Unmarshal(raw, &elements); err != nil {
-		slog.Warn("provenance: redaction failed", "kind", "step_provenance", "reason", "unmarshal", "field", "tool_fields_array", "err", err)
-		return nil, fmt.Errorf("tool_fields array: unmarshal: %w", err)
-	}
-	for i, el := range elements {
-		redacted, err := redactToolFields(el, repoRoot)
-		if err != nil {
-			return nil, fmt.Errorf("tool_fields array[%d]: %w", i, err)
-		}
-		elements[i] = redacted
-	}
-	result, err := json.Marshal(elements)
-	if err != nil {
-		return nil, fmt.Errorf("tool_fields array: marshal: %w", err)
-	}
-	return result, nil
-}
-
-func redactToolFieldsString(raw json.RawMessage) (json.RawMessage, error) {
-	var s string
-	if err := json.Unmarshal(raw, &s); err != nil {
-		slog.Warn("provenance: redaction failed", "kind", "step_provenance", "reason", "unmarshal", "field", "tool_fields_string", "err", err)
-		return nil, fmt.Errorf("tool_fields string: unmarshal: %w", err)
-	}
-	if s == "" {
-		return raw, nil
-	}
-	redacted, err := redact.String(s)
-	if err != nil {
-		slog.Warn("provenance: redaction failed", "kind", "step_provenance", "reason", "apply", "field", "tool_fields_string", "err", err)
-		return nil, fmt.Errorf("tool_fields string: %w", err)
-	}
-	out, err := json.Marshal(redacted)
-	if err != nil {
-		return nil, fmt.Errorf("tool_fields string: marshal: %w", err)
-	}
-	return out, nil
-}
+// errSecretSpansLines reports a secret that cannot be removed line by line.
+var errSecretSpansLines = errors.New("secret spans line boundary")
 
 // RewriteBundleHashes replaces local CAS references with redacted upload hashes.
 // Unmapped delta hashes are removed because their objects were not uploaded.
