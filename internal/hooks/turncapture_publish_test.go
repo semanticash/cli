@@ -3,6 +3,7 @@ package hooks
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,6 +24,31 @@ func TestTurnObservationPublishesContextWithoutAuthorship(t *testing.T) {
 	}
 }
 
+// turnObservationSummary describes each repository's baseline gap and end
+// state, to explain why a turn was not published.
+func turnObservationSummary(provider string, stop *Event, state *CaptureState) string {
+	if state.TurnObservationKey == "" {
+		return "turn capture did not start"
+	}
+	r, err := turnRecorder()
+	if err != nil {
+		return err.Error()
+	}
+	rec, err := r.ReadTurn(provider, turnCaptureSession(provider, stop), state.TurnObservationKey, state.TurnID)
+	if err != nil || rec == nil {
+		return fmt.Sprintf("record unavailable: %v", err)
+	}
+	parts := make([]string, 0, len(rec.Repositories))
+	for i, repo := range rec.Repositories {
+		end := "no end observation"
+		if rec.End != nil && i < len(rec.End.Repositories) {
+			end = rec.End.Repositories[i].State + " " + rec.End.Repositories[i].Reason
+		}
+		parts = append(parts, fmt.Sprintf("%s: gap=%q end=%s", filepath.Base(repo.Subject.Path), repo.Gap, end))
+	}
+	return strings.Join(parts, "; ")
+}
+
 type publicationProvider struct {
 	*fakeProvider
 	lineageSession string
@@ -36,6 +62,12 @@ func testTurnObservationContext(t *testing.T, provider string) {
 	t.Setenv("SEMANTICA_HOME", home)
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	// Snapshotting three repositories can exceed the hook budget on slow CI
+	// runners, which records a gap and skips publication. This test checks
+	// publication, not the budget.
+	prevTimeout := turnCaptureTimeout
+	turnCaptureTimeout = time.Minute
+	t.Cleanup(func() { turnCaptureTimeout = prevTimeout })
 	a := newToolWindowWorld(t, home, "A")
 	defer func() { _ = broker.Close(a.bh) }()
 	b := newToolWindowWorldAt(t, a.bh, filepath.Join(t.TempDir(), "B"))
@@ -111,7 +143,7 @@ func testTurnObservationContext(t *testing.T, provider string) {
 	}
 	for _, w := range []*toolWindowWorld{b, c} {
 		if found, err := provenance.TurnRecorded(ctx, w.repoPath, provider, lineageSession, state.TurnID); err != nil || !found {
-			t.Fatalf("packaging cannot discover destination turn: %v", err)
+			t.Fatalf("packaging cannot discover destination turn: %v; observation: %s", err, turnObservationSummary(provider, stop, state))
 		}
 		h, err := sqlstore.Open(ctx, filepath.Join(w.semDir, "lineage.db"), sqlstore.DefaultOpenOptions())
 		if err != nil {
