@@ -120,8 +120,7 @@ func truncateIfTooLarge(path string) error {
 	if err := os.WriteFile(tmp, tail, 0o644); err != nil {
 		return err
 	}
-	// SafeRename replaces the existing log on platforms where
-	// os.Rename does not overwrite destinations.
+	// SafeRename keeps the old log if the replacement fails.
 	return platform.SafeRename(tmp, path)
 }
 
