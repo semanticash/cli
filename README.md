@@ -29,8 +29,8 @@ Website: [semantica.sh](https://www.semantica.sh)
 
 - **Git** - Semantica hooks into the Git commit lifecycle
 - **macOS, Linux, or Windows** - see [platform notes](docs/limitations.md) for details
-- **At least one supported AI provider** for capture (Claude Code, Codex, Cursor, Gemini CLI, Copilot, or Kiro IDE/CLI)
-- **At least one supported AI CLI** for LLM-backed features such as suggestions and playbooks: Claude Code (`claude`), Codex (`codex`), Cursor CLI (`agent`), Gemini CLI (`gemini`), Copilot CLI (`copilot`), or Kiro CLI (`kiro-cli`) - not required for core capture and attribution
+- **At least one supported AI provider** for capture (Claude Code, Codex, Cursor, or Copilot)
+- **At least one supported AI CLI** for LLM-backed features such as suggestions and playbooks: Claude Code (`claude`), Codex (`codex`), Cursor CLI (`agent`), or Copilot CLI (`copilot`) - not required for core capture and attribution
 
 ---
 
@@ -242,8 +242,8 @@ semantica skills uninstall
 `semantica skills install` fetches the latest Semantica-authored `SKILL.md`
 files from the protected `main` branch of `semanticash/skills`, stamps managed
 metadata, and writes them to supported provider-scoped skills directories such
-as `~/.claude/skills`, `~/.codex/skills`, `~/.cursor/skills`,
-`~/.gemini/skills`, `~/.copilot/skills`, and `~/.kiro/skills`.
+as `~/.claude/skills`, `~/.codex/skills`, `~/.cursor/skills`, and
+`~/.copilot/skills`.
 
 Installed skills let an agent call Semantica safely without the user needing to
 remember exact command syntax. The current skills cover:
@@ -324,9 +324,6 @@ user-scoped refresh command to run afterward.
 | Claude Code | `.claude/settings.local.json` | Auto |
 | OpenAI Codex | `.codex/hooks.json`; `~/.codex/config.toml` feature gate | Auto |
 | Cursor (IDE and CLI) | `.cursor/hooks.json` | Auto |
-| Kiro IDE | `.kiro/hooks/*.kiro.hook` | Auto |
-| Kiro CLI | `.kiro/agents/semantica.json` | Auto |
-| Gemini CLI | `.gemini/settings.json` | Auto |
 | GitHub Copilot | `.github/hooks/semantica.json` | Auto |
 
 Providers are detected automatically during `semantica enable`. For each
@@ -334,8 +331,7 @@ detected provider, Semantica installs lightweight hooks in the provider's
 configuration so agent activity can be captured in real time. Session data is
 read passively - Semantica never modifies agent session logs or transcripts.
 Codex project hooks must be trusted with `/hooks` in the CLI or Settings >
-Hooks in the desktop app. Kiro CLI uses a repo-local named agent config at
-`.kiro/agents/semantica.json`. See the
+Hooks in the desktop app. See the
 [provider-specific](docs/providers.md) docs for setup details.
 
 

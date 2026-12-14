@@ -35,7 +35,7 @@ func TestResolveExecutable_UsesPATHFirst(t *testing.T) {
 
 func TestResolveExecutable_FallsBackToCommonDirs(t *testing.T) {
 	home := t.TempDir()
-	tool := filepath.Join(home, ".local", "bin", "gemini")
+	tool := filepath.Join(home, ".local", "bin", "some-tool")
 	if err := os.MkdirAll(filepath.Dir(tool), 0o755); err != nil {
 		t.Fatalf("mkdir fallback dir: %v", err)
 	}
@@ -44,7 +44,7 @@ func TestResolveExecutable_FallsBackToCommonDirs(t *testing.T) {
 	}
 
 	got := resolveExecutable(
-		[]string{"gemini"},
+		[]string{"some-tool"},
 		nil,
 		func(string) (string, error) { return "", errors.New("not found") },
 		func() (string, error) { return home, nil },

@@ -42,7 +42,7 @@ func TestAppendHookError_AppendsAcrossInvocations(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", dir)
 
 	AppendHookError("claude-code", "PostToolUse", "first")
-	AppendHookError("kiro-ide", "agentStop", "second")
+	AppendHookError("copilot", "agentStop", "second")
 
 	entries, err := ReadHookErrorTail(10)
 	if err != nil {
@@ -51,7 +51,7 @@ func TestAppendHookError_AppendsAcrossInvocations(t *testing.T) {
 	if len(entries) != 2 {
 		t.Fatalf("expected 2 entries, got %d: %+v", len(entries), entries)
 	}
-	if entries[0].Provider != "claude-code" || entries[1].Provider != "kiro-ide" {
+	if entries[0].Provider != "claude-code" || entries[1].Provider != "copilot" {
 		t.Errorf("entries out of order: %+v", entries)
 	}
 }

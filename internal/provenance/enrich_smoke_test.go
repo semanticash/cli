@@ -522,7 +522,7 @@ func TestSmokeEnrichment_UnsupportedProviderNoOp(t *testing.T) {
 
 	steps := []sqldb.ListStepEventsForTurnRow{
 		{
-			EventID:     "evt-kiro-1",
+			EventID:     "evt-other-1",
 			Ts:          1000,
 			ToolName:    sql.NullString{String: "Write", Valid: true},
 			ToolUseID:   sql.NullString{String: "toolu_k1", Valid: true},
@@ -532,7 +532,7 @@ func TestSmokeEnrichment_UnsupportedProviderNoOp(t *testing.T) {
 	}
 
 	querier := &fakeCompanionQuerier{}
-	enriched := enrichSteps(ctx, querier, bs, "gemini_cli", "sess-1", "turn-1", steps)
+	enriched := enrichSteps(ctx, querier, bs, "other_agent", "sess-1", "turn-1", steps)
 
 	if enriched[0].ProvenanceHash.Valid {
 		t.Error("expected no provenance_hash for unsupported provider")

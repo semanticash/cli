@@ -164,11 +164,6 @@ func hookErrorLogRemediation() string {
 // checkProviderFootguns flags provider-specific configurations that
 // can cause confusing or missing capture behavior.
 //
-//   - Kiro IDE: hooks require per-command Trusted Commands approval;
-//     doctor cannot probe the trust list from disk, so it surfaces a
-//     soft hint whenever Kiro IDE hooks are installed (informational,
-//     not a warn).
-//
 //   - Claude Code: Semantica hooks should live in `settings.local.json`
 //     (gitignored). When they leak into the tracked `settings.json`
 //     they get committed, breaking teammates without Semantica.
@@ -182,16 +177,7 @@ func checkProviderFootguns(ctx context.Context, opts Options) []Check {
 		if !p.AreHooksInstalled(ctx, opts.RepoPath) {
 			continue
 		}
-		switch p.Name() {
-		case "kiro-ide":
-			checks = append(checks, Check{
-				Category:    "footguns",
-				ID:          "kiro_trust_gate",
-				Status:      StatusOK,
-				Message:     "Kiro IDE 0.11+ requires Trusted Commands approval; doctor cannot verify from disk",
-				Remediation: "in Kiro Settings > Trusted Commands, ensure `semantica capture kiro-ide ...` is approved",
-			})
-		case "claude-code":
+		if p.Name() == "claude-code" {
 			if c, ok := claudeTrackedHookCheck(opts.RepoPath); ok {
 				checks = append(checks, c)
 			}

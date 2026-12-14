@@ -37,7 +37,7 @@ Known constraints and intentional scope boundaries. Feature-specific caveats are
 
 - Historical carry-forward applies to created files present in the previous commit-linked manifest and to modified files whose committed content matches an earlier unlinked workspace observation created by `semantica checkpoint`. Modified-file evidence is limited to that observation's event window and does not replace current-window line attribution. Missing or mismatched observations fail closed.
 - Automatic workspace observations are not supported. The internal `workspace_freeze` experiment does not materialize observations and must not be enabled in production repositories.
-- **Provider metadata varies.** Claude Code, Kiro CLI, and Kiro IDE provide line-level file-edit content for supported edit actions, enabling exact and formatted matching. Providers such as Cursor may only report file-level tool metadata. Those weaker provider-touch signals are preserved as evidence and `ai_provider_only_lines`, but excluded from the headline AI percentage instead of being treated as equivalent to line-level matches.
+- **Provider metadata varies.** Some providers, such as Claude Code, provide line-level file-edit content for supported edit actions, enabling exact and formatted matching. Providers such as Cursor may only report file-level tool metadata. Those weaker provider-touch signals are preserved as evidence and `ai_provider_only_lines`, but excluded from the headline AI percentage instead of being treated as equivalent to line-level matches.
 - **Shell attribution scores verified deltas only.** Claude Code and Codex Bash hooks capture bounded workspace deltas. Scoring is on by default; opt out with `attribution_v2: false` or `SEMANTICA_ATTRIBUTION_V2=0`. Only verified single-actor deltas are scored. Partial and ambiguous deltas are excluded; binary, truncated, symlink, gitlink, and unaligned changes retain file-level evidence only. Shell events without structured mutation destinations are retained locally as unresolved. Observation-context copies cannot supply raw deletion or file-touch attribution. See [broker routing](architecture.md#broker).
 - **Tool-delta evidence is time-bounded, not exclusive.** A delta shows that changed lines appeared while an agent-issued tool was running. Concurrent saves, formatters, and file watchers can produce the same evidence.
 - **Capture and scoring are separate.** Semantica snapshots eligible Bash calls when capture state is active, even if `attribution_v2` is disabled. The flag controls scoring, not capture. Calls without capture state are ignored. On-demand or recomputed attribution can use earlier captures; enabling the flag alone does not update stored results.
@@ -48,17 +48,11 @@ Known constraints and intentional scope boundaries. Feature-specific caveats are
 
 ## Playbooks and suggestions
 
-- Require at least one supported LLM CLI installed and authenticated: Claude Code (`claude`), Codex (`codex`), Cursor CLI (`agent`), Gemini CLI (`gemini`), Copilot CLI (`copilot`), or Kiro CLI (`kiro-cli`). For Claude Code, the binary bundled inside the VS Code extension is also discovered automatically when the standalone CLI is not on PATH.
+- Require at least one supported LLM CLI installed and authenticated: Claude Code (`claude`), Codex (`codex`), Cursor CLI (`agent`), or Copilot CLI (`copilot`). For Claude Code, the binary bundled inside the VS Code extension is also discovered automatically when the standalone CLI is not on PATH.
 - Playbook generation uses bounded diff input to stay within LLM context limits. Commit message and PR suggestions use structured change summaries plus selected per-file excerpts. Large diffs may still produce less precise summaries.
 - `semantica suggest pr` uses the committed branch diff against the base ref. Uncommitted working-tree changes are not included in the suggestion.
 - `semantica suggest pr` detects the base branch best-effort. Repos with non-standard default branch names may need `--base` explicitly.
 - Playbook generation is asynchronous - results are not immediately available after `--generate`.
-
-## Kiro IDE
-
-- Kiro IDE hooks do not expose an explicit session ID to external commands. Semantica pairs `promptSubmit`, `fileEdited`, and `agentStop` by workspace-scoped capture state and chooses the session best-effort at prompt submission.
-- If multiple Kiro chats exist for the same workspace, Semantica may still select the wrong one at prompt submission because the hook API does not identify the active chat directly.
-- Kiro IDE rename actions are file-touch attribution only because Kiro does not provide old/new content for `smartRelocate`.
 
 ## OpenAI Codex
 
@@ -67,15 +61,6 @@ Known constraints and intentional scope boundaries. Feature-specific caveats are
 - Codex captures only when the hook payload `cwd` belongs to an enabled repository.
 - Codex rollout/session files are not replayed. Hook payloads are the capture source.
 - Codex subagent activity is not captured because Codex does not expose a stable child-agent and session-linking surface.
-
-## Kiro CLI
-
-- Kiro CLI uses a dedicated repo-local agent config at `.kiro/agents/semantica.json`. Semantica capture is active only when the Kiro CLI session uses that config. Select it with `kiro-cli chat --agent semantica`, or make it the repo default with `kiro-cli agent set-default semantica`.
-- Kiro CLI hook payloads do not expose a conversation ID directly. Semantica pairs `userPromptSubmit` and `stop` by workspace-scoped capture state and resolves the active conversation best-effort from the current workspace.
-- Direct `postToolUse` hooks own parent Kiro CLI file and shell capture. Parent SQLite transcript replay is disabled to avoid duplicate events with mismatched provider tool IDs.
-- AgentCrew child sessions are replayed from Kiro JSONL files only when discovery has a single parent-shaped session anchor in the same cwd and prompt-to-stop window. Overlapping same-repo Kiro sessions or missing parent metadata cause child replay to fail closed.
-- If `userPromptSubmit` is missed for a turn, later tool hooks may not have capture state to attach to for that turn.
-- Playbook generation and other LLM-backed features try Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot CLI, and Kiro CLI in that order. Kiro CLI generation uses headless mode (`kiro-cli chat --no-interactive`) and requires Kiro CLI to have a valid cached login or `KIRO_API_KEY`.
 
 ## Hosted reporting
 

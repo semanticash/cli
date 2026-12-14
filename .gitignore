@@ -27,9 +27,6 @@ GEMINI.md
 .cursor
 .github/hooks/semantica.json
 .cursor/hooks.json
-.gemini/settings.json
-.kiro/agents/semantica.json
-.kiro/hooks/
 
 # Semantica
 .claude/settings.local.json

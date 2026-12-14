@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Removed
 
 - Semantica no longer installs `pre-commit` or `commit-msg` hooks, and no longer prints an attribution summary after `git commit`.
+- Support for Kiro CLI, Kiro IDE and Gemini CLI. Gemini CLI has been replaced by Google's Antigravity CLI.
 
 ### Fixed
 

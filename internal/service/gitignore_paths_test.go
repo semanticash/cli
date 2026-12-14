@@ -10,10 +10,7 @@ func TestProviderGitignorePathsMatchProductionProviderNames(t *testing.T) {
 	expected := map[string]string{
 		"claude-code": ".claude/settings.local.json",
 		"cursor":      ".cursor/hooks.json",
-		"gemini-cli":  ".gemini/settings.json",
 		"copilot":     ".github/hooks/semantica.json",
-		"kiro-ide":    ".kiro/hooks/",
-		"kiro-cli":    ".kiro/agents/semantica.json",
 	}
 
 	registry := providers.NewHookRegistry()

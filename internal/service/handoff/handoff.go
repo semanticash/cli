@@ -66,7 +66,7 @@ var ErrAmbiguousSession = errors.New("multiple agent sessions active for this re
 // (non-interactive).
 type ActiveProvider struct {
 	// Provider is the hook-form provider name (claude-code,
-	// gemini-cli, etc.) the command layer surfaces to the user and
+	// cursor, etc.) the command layer surfaces to the user and
 	// passes back as --from.
 	Provider string
 
@@ -153,8 +153,8 @@ type Input struct {
 
 	// From, when non-empty, sources the bundle from the named
 	// provider's most-recent session in this repo. The value is the
-	// hook-form provider name (claude-code, cursor, gemini-cli,
-	// copilot, kiro-cli, kiro-ide). Empty uses the default resolution
+	// hook-form provider name (claude-code, cursor, copilot).
+	// Empty uses the default resolution
 	// chain: active capture state, then lineage fallback.
 	From string
 }
@@ -247,39 +247,27 @@ func (s *Service) Write(ctx context.Context, in Input) (*Result, error) {
 type resolvedSession struct {
 	LocalSessionID    string // agent_sessions.session_id, used for event lookup
 	ProviderSessionID string // shown in the bundle header
-	Provider          string // hook-form name (claude-code, gemini-cli, etc.)
+	Provider          string // hook-form name (claude-code, cursor, etc.)
 }
 
 // hookProviderName canonicalizes a DB-form provider value back to
 // the hook-registry name that bundle headers and `handoff continue`
 // expect. The lineage fallback reads from `agent_sessions.provider`
-// which stores `claude_code` / `gemini_cli` for those two agents;
-// `cursor`, `copilot`, `kiro-cli`, and `kiro-ide` are stored in the
-// same form the hook layer uses, so they pass through unchanged.
+// which stores `claude_code` for Claude Code; other providers are
+// stored in the same form the hook layer uses.
 func hookProviderName(dbName string) string {
-	switch dbName {
-	case "claude_code":
+	if dbName == "claude_code" {
 		return "claude-code"
-	case "gemini_cli":
-		return "gemini-cli"
-	default:
-		return dbName
 	}
+	return dbName
 }
 
-// dbProviderName is the inverse of hookProviderName: hook-form
-// names (claude-code, gemini-cli) are translated back to DB-form
-// (claude_code, gemini_cli) for use in SQL filters. The other
-// providers (cursor, copilot, kiro-cli, kiro-ide) use the same
-// shape in both layers and pass through unchanged. Used by the
-// --from override to feed a user-supplied provider name into the
-// agent_sessions.provider column.
+// dbProviderName is the inverse of hookProviderName, used by the
+// --from override to filter agent_sessions.provider.
 func dbProviderName(hookName string) string {
 	switch hookName {
 	case "claude-code":
 		return "claude_code"
-	case "gemini-cli":
-		return "gemini_cli"
 	default:
 		return hookName
 	}
@@ -373,7 +361,7 @@ func listActiveProviders(repoPath string, now time.Time) ([]ActiveProvider, erro
 // Filters: CWD under repo root, parent session (StateKey unset or
 // equal to SessionID), recent timestamp. The resolver is provider-
 // agnostic: any agent that runs through Semantica's capture
-// pipeline (claude-code, cursor, gemini-cli, kiro-cli, etc.) is
+// pipeline (claude-code, cursor, copilot, etc.) is
 // eligible. Errors when zero or more than one state matches;
 // never silently picks among multiple actives.
 func resolveSession(repoPath string, now time.Time) (*hooks.CaptureState, error) {
@@ -684,7 +672,7 @@ func resolveFromCaptureState(ctx context.Context, h *sqlstore.Handle, repoID str
 // spawning the source agent. The user can still override with
 // --agent if they want to continue in a different one.
 //
-// hookProvider is the hook-form name (claude-code, gemini-cli,
+// hookProvider is the hook-form name (claude-code, cursor,
 // etc.). It's translated to DB-form for the agent_sessions
 // filter before the query runs.
 func resolveFromProvider(ctx context.Context, h *sqlstore.Handle, repoID, hookProvider string, now time.Time) *resolvedSession {
@@ -850,27 +838,17 @@ func matchSessionByProvider(rows []sqldb.AgentSession, captureProvider string) (
 
 // providerAliases returns the agent_sessions.provider values that
 // could correspond to a hook-form provider name. The hook registry
-// uses dashes ("claude-code", "gemini-cli") while
-// agent_sessions.provider varies by agent: claude_code, gemini_cli,
-// cursor, copilot, kiro-cli, kiro-ide. Each branch enumerates the
-// known mappings; the default falls back to the hook name itself
-// plus its dash-to-underscore variant so a previously-unknown
-// provider has a reasonable chance of matching without a code
-// change.
+// uses dashes ("claude-code") while agent_sessions.provider varies by
+// agent: claude_code, cursor, copilot. The default falls back to the
+// hook name itself plus its dash-to-underscore variant.
 func providerAliases(hookName string) []string {
 	switch hookName {
 	case "claude-code":
 		return []string{"claude_code", "claude-code"}
-	case "gemini-cli", "gemini":
-		return []string{"gemini_cli", "gemini-cli", "gemini"}
 	case "cursor":
 		return []string{"cursor"}
 	case "copilot":
 		return []string{"copilot"}
-	case "kiro-cli":
-		return []string{"kiro-cli", "kiro_cli"}
-	case "kiro-ide":
-		return []string{"kiro-ide", "kiro_ide"}
 	default:
 		under := strings.ReplaceAll(hookName, "-", "_")
 		if under == hookName {

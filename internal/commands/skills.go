@@ -200,7 +200,7 @@ func newSkillsHandoffCmd(rootOpts *RootOptions) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&from, "from", "",
-		"source provider for the bundle (claude-code, cursor, gemini-cli, "+
-			"copilot, kiro-cli, kiro-ide); bypasses the active session")
+		"source provider for the bundle (claude-code, cursor, copilot); "+
+			"bypasses the active session")
 	return cmd
 }

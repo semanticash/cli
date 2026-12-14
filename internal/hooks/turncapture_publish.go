@@ -19,12 +19,11 @@ func publishTurnObservation(ctx context.Context, adapter HookProvider, event *Ev
 		return nil
 	}
 	provider := adapter.Name()
-	lineageSession := lineageProviderSessionID(adapter, event, state)
 	r, err := turnRecorder()
 	if err != nil {
 		return err
 	}
-	rec, err := r.ReadTurn(provider, turnCaptureSession(provider, event), state.TurnObservationKey, state.TurnID)
+	rec, err := r.ReadTurn(provider, event.SessionID, state.TurnObservationKey, state.TurnID)
 	if err != nil || rec == nil {
 		return err
 	}
@@ -95,7 +94,7 @@ func publishTurnObservation(ctx context.Context, adapter HookProvider, event *Ev
 		key := fmt.Sprintf("turn-observation:%x", sha256.Sum256([]byte(provider+"\x00"+rec.SessionID+"\x00"+rec.BoundaryKey+"\x00"+subject.RepositoryID)))
 		ev := broker.ObservationContext(broker.RawEvent{
 			EventID: key, SourceKey: "turn-observation:" + rec.SessionID,
-			Provider: provider, ProviderSessionID: lineageSession, TurnID: rec.TurnID,
+			Provider: provider, ProviderSessionID: event.SessionID, TurnID: rec.TurnID,
 			Timestamp: rec.End.BoundaryAt.UnixMilli(), SessionStartedAt: rec.StartedAt.UnixMilli(),
 			Kind: "context", Role: "system", EventSource: "turn_observation",
 			Summary:           "Repository changes observed during the turn; authorship not established.",

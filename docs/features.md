@@ -145,7 +145,7 @@ semantica explain HEAD --generate
 
 ### Prerequisites
 
-- At least one LLM CLI must be installed and accessible: Claude Code (`claude`), Codex (`codex`), Cursor CLI (`agent`), Gemini CLI (`gemini`), Copilot CLI (`copilot`), or Kiro CLI (`kiro-cli`). The first available provider in this fallback order is used.
+- At least one LLM CLI must be installed and accessible: Claude Code (`claude`), Codex (`codex`), Cursor CLI (`agent`), or Copilot CLI (`copilot`). The first available provider in this fallback order is used.
 - For auto-playbook, the provider must be authenticated and available non-interactively.
 
 ### Background processing
@@ -172,7 +172,7 @@ semantica explain HEAD --generate
 
 ### How it works
 
-The command first resolves an active Semantica-tracked agent session for the current repo. If the active turn state has already been cleaned up, it falls back to the most recent persisted parent session in `lineage.db`. When multiple providers are active in an interactive terminal, Semantica shows a provider picker. Non-interactive callers get the active provider list and a `--from <provider>` hint instead. Use `--from <provider>` to source the bundle from a specific recent provider session, such as `claude-code`, `cursor`, `gemini-cli`, `copilot`, `kiro-cli`, or `kiro-ide`, even when another agent is currently active. The writer then reads recent captured prompts, the last assistant message, file-touch context, recent commits with useful commit-message bodies, and uncommitted working-tree context, then writes the result to `.semantica/handoff.md`. Captured prose and diff excerpts are redacted before they are written, and prompt text is rendered in fenced blocks so multi-line prompts stay readable.
+The command first resolves an active Semantica-tracked agent session for the current repo. If the active turn state has already been cleaned up, it falls back to the most recent persisted parent session in `lineage.db`. When multiple providers are active in an interactive terminal, Semantica shows a provider picker. Non-interactive callers get the active provider list and a `--from <provider>` hint instead. Use `--from <provider>` to source the bundle from a specific recent provider session, such as `claude-code`, `cursor`, or `copilot`, even when another agent is currently active. The writer then reads recent captured prompts, the last assistant message, file-touch context, recent commits with useful commit-message bodies, and uncommitted working-tree context, then writes the result to `.semantica/handoff.md`. Captured prose and diff excerpts are redacted before they are written, and prompt text is rendered in fenced blocks so multi-line prompts stay readable.
 
 ### What you see
 
@@ -188,7 +188,7 @@ The writer prints the saved path and does not echo the handoff bundle into the o
 
 - The handoff writer supports Semantica-tracked provider sessions.
 - If lineage data is missing or the session is not yet registered locally, Semantica writes a minimal bundle with a generic note instead of exposing raw database errors.
-- Auto-launch is available on Unix when the matching CLI binary is installed for Claude Code, Cursor, Gemini CLI, Copilot CLI, or Kiro CLI. Kiro IDE receives a manual-launch hint because it has no CLI surface for this flow. `--print` always prints a copyable command instead of spawning.
+- Auto-launch is available on Unix when the matching CLI binary is installed for Claude Code, Codex, Cursor, or Copilot CLI. `--print` always prints a copyable command instead of spawning.
 
 ---
 
@@ -216,8 +216,7 @@ semantica suggest pr --copy
   generates a title and body. If `.github/pull_request_template.md` exists,
   Semantica fills that structure instead of inventing a new one.
 - Suggestions use the first available supported LLM CLI in the current
-  selection order: Claude Code, Codex, Cursor CLI, Gemini CLI, GitHub
-  Copilot CLI, then Kiro CLI.
+  selection order: Claude Code, Codex, Cursor CLI, then GitHub Copilot CLI.
 
 ### Caveats
 
@@ -294,7 +293,7 @@ When `semantica enable` detects an AI provider, it installs hooks in the provide
 
 The capture lifecycle follows this pattern:
 
-1. **Prompt submitted** - Semantica records capture state at `$SEMANTICA_HOME/capture/capture-{key}.json`. The offset format is provider-specific: line count for JSONL-based providers, message index for Gemini, and provider-managed markers where replay is enabled.
+1. **Prompt submitted** - Semantica records capture state at `$SEMANTICA_HOME/capture/capture-{key}.json`. The offset format is provider-specific: line count for JSONL-based providers and provider-managed markers where replay is enabled.
 2. **Direct hook events** - When the provider exposes structured tool hooks, Semantica records prompt, file edit, shell, and subagent boundary events immediately.
 3. **Agent stop** - When a provider relies on replay, Semantica reads the transcript or provider store from the saved offset forward, extracts new events, and routes them through the broker. Providers with complete direct hooks use stop mainly to close the session.
 4. **Turn packaging** - Semantica packages a provenance bundle for the completed turn.

@@ -316,7 +316,7 @@ func storeRedactedBashPayload(ctx context.Context, bs api.BlobPutter, command, d
 
 // serializeStepToolUses produces the provider-specific ToolUsesJSON
 // shape. Copilot uses agentcopilot.SerializeToolUses, which matches
-// Claude, Cursor, and Gemini in field layout while keeping Copilot's
+// Claude and Cursor in field layout while keeping Copilot's
 // provider-specific ToolUse type.
 func serializeStepToolUses(toolName, filePath, fileOp string) string {
 	tu := agentcopilot.ToolUse{

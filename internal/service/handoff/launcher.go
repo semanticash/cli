@@ -99,9 +99,7 @@ type providerLaunch struct {
 }
 
 // providerLaunches lists every agent we know how to spawn into
-// REPL-with-seed mode. kiro-ide is intentionally absent because
-// it is the IDE surface, not a CLI. No equivalent spawn path
-// exists, so kiro-ide bundles fall through to manualLaunch.
+// REPL-with-seed mode.
 var providerLaunches = map[string]providerLaunch{
 	// Claude Code: positional starter prompt. The REPL takes over
 	// after the first answer.
@@ -116,24 +114,12 @@ var providerLaunches = map[string]providerLaunch{
 		binary:  "cursor-agent",
 		argsFor: func(p string) []string { return []string{ContinuePromptFor(p)} },
 	},
-	// Gemini CLI: `gemini -i "<prompt>"` is the REPL-with-seed
-	// flag (`--prompt-interactive`). `-p` exits after answering.
-	"gemini-cli": {
-		binary:  "gemini",
-		argsFor: func(p string) []string { return []string{"-i", ContinuePromptFor(p)} },
-	},
 	// GitHub Copilot CLI: `copilot --prompt "<prompt>"` is the
 	// documented starter-prompt flag; the REPL stays after the
 	// answer. Note: --prompt is a flag, not a positional.
 	"copilot": {
 		binary:  "copilot",
 		argsFor: func(p string) []string { return []string{"--prompt", ContinuePromptFor(p)} },
-	},
-	// Kiro CLI: `kiro-cli chat "<prompt>"` uses the chat subcommand with
-	// positional prompt. Omitting --no-interactive keeps the REPL.
-	"kiro-cli": {
-		binary:  "kiro-cli",
-		argsFor: func(p string) []string { return []string{"chat", ContinuePromptFor(p)} },
 	},
 	// OpenAI Codex accepts a positional starter prompt. The launcher
 	// starts a new session because handoff bundles do not carry a
@@ -165,13 +151,6 @@ func BuildLaunchSpec(provider, bundlePath string, printOnly bool) (*LaunchSpec, 
 		return spawnLaunch(provider, cfg.binary, cfg.argsFor(bundlePath), printOnly), nil
 	}
 
-	// kiro-ide is the IDE, not a CLI: no spawn path exists. We
-	// still need to handle the provider so the bundle resolves to
-	// a useful manual hint instead of "unknown provider".
-	if provider == "kiro-ide" {
-		return manualLaunch(provider, bundlePath), nil
-	}
-
 	return nil, fmt.Errorf("%w: %q", ErrUnknownProvider, provider)
 }
 
@@ -195,20 +174,6 @@ func spawnLaunch(provider, bin string, args []string, printOnly bool) *LaunchSpe
 		Args:     args,
 		Spawn:    true,
 		Message:  fmt.Sprintf("Launching %s with the handoff bundle...", bin),
-	}
-}
-
-// manualLaunch builds instructions for a provider without a spawnable CLI.
-func manualLaunch(provider, bundlePath string) *LaunchSpec {
-	hint := fmt.Sprintf(
-		"Auto-launch for %s is not wired (no CLI for this surface). "+
-			"Open the agent yourself and ask it to read %s.",
-		provider, bundlePath,
-	)
-	return &LaunchSpec{
-		Provider: provider,
-		Spawn:    false,
-		Message:  hint,
 	}
 }
 

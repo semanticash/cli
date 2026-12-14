@@ -7,26 +7,22 @@ import (
 // TestSortProviders_CanonicalOrder checks the canonical display
 // order for known providers. The "aa-unknown" probe is the
 // differentiator: it sorts alphabetically before every
-// canonical name, so if any canonical name (e.g. gemini-cli,
-// kiro-cli, kiro-ide) is missing from providerOrder it would
-// be treated as unknown and the alpha tie-break would place
-// aa-unknown ahead of it. With the canonical map intact, every
-// canonical provider sorts before any unknown regardless of
-// alpha position.
+// canonical name, so if any canonical name is missing from
+// providerOrder it would be treated as unknown and the alpha
+// tie-break would place aa-unknown ahead of it. With the canonical
+// map intact, every canonical provider sorts before any unknown
+// regardless of alpha position.
 func TestSortProviders_CanonicalOrder(t *testing.T) {
 	ps := []HookProvider{
 		&fakeProvider{name: "aa-unknown"},
-		&fakeProvider{name: "kiro-ide"},
-		&fakeProvider{name: "gemini-cli"},
-		&fakeProvider{name: "kiro-cli"},
-		&fakeProvider{name: "claude-code"},
 		&fakeProvider{name: "copilot"},
+		&fakeProvider{name: "codex"},
+		&fakeProvider{name: "claude-code"},
 		&fakeProvider{name: "cursor"},
 	}
 	sortProviders(ps)
 	want := []string{
-		"claude-code", "cursor", "copilot",
-		"gemini-cli", "kiro-cli", "kiro-ide",
+		"claude-code", "codex", "cursor", "copilot",
 		"aa-unknown",
 	}
 	for i, p := range ps {
@@ -67,7 +63,7 @@ func TestSortProviders_UnknownsTieBreakByName(t *testing.T) {
 func TestSortProviders_KnownsBeforeUnknowns(t *testing.T) {
 	ps := []HookProvider{
 		&fakeProvider{name: "zeta-unknown"},
-		&fakeProvider{name: "kiro-ide"},
+		&fakeProvider{name: "copilot"},
 		&fakeProvider{name: "alpha-unknown"},
 		&fakeProvider{name: "claude-code"},
 	}
@@ -75,7 +71,7 @@ func TestSortProviders_KnownsBeforeUnknowns(t *testing.T) {
 	if ps[0].Name() != "claude-code" {
 		t.Errorf("known provider should sort first; got %q", ps[0].Name())
 	}
-	if ps[1].Name() != "kiro-ide" {
+	if ps[1].Name() != "copilot" {
 		t.Errorf("known provider should sort before unknowns; got %q", ps[1].Name())
 	}
 	if ps[2].Name() != "alpha-unknown" {
@@ -158,18 +154,12 @@ func TestRegistry_List_CanonicalOrder(t *testing.T) {
 	// Reversed input order; List output must still match
 	// providerOrder.
 	r := NewRegistry(
-		&fakeProvider{name: "kiro-ide"},
-		&fakeProvider{name: "kiro-cli"},
-		&fakeProvider{name: "gemini-cli"},
 		&fakeProvider{name: "copilot"},
 		&fakeProvider{name: "cursor"},
 		&fakeProvider{name: "codex"},
 		&fakeProvider{name: "claude-code"},
 	)
-	want := []string{
-		"claude-code", "codex", "cursor", "copilot",
-		"gemini-cli", "kiro-cli", "kiro-ide",
-	}
+	want := []string{"claude-code", "codex", "cursor", "copilot"}
 	got := names(r.List())
 	for i, name := range want {
 		if i >= len(got) || got[i] != name {

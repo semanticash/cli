@@ -12,7 +12,7 @@ import (
 func TestNewHookRegistry_PinsCanonicalProviderSet(t *testing.T) {
 	r := NewHookRegistry()
 
-	got := make([]string, 0, 7)
+	got := make([]string, 0, 4)
 	for _, p := range r.List() {
 		got = append(got, p.Name())
 	}
@@ -22,9 +22,6 @@ func TestNewHookRegistry_PinsCanonicalProviderSet(t *testing.T) {
 		"codex",
 		"cursor",
 		"copilot",
-		"gemini-cli",
-		"kiro-cli",
-		"kiro-ide",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("NewHookRegistry().List() names = %v, want %v", got, want)
@@ -45,7 +42,7 @@ func TestNewHookRegistry_PinsCanonicalProviderSet(t *testing.T) {
 func TestNewWriterRegistry_PinsFallbackOrder(t *testing.T) {
 	r := NewWriterRegistry()
 
-	got := make([]string, 0, 6)
+	got := make([]string, 0, 4)
 	for _, w := range r.List() {
 		got = append(got, w.Name())
 	}
@@ -54,9 +51,7 @@ func TestNewWriterRegistry_PinsFallbackOrder(t *testing.T) {
 		"claude_code",
 		"codex",
 		"cursor",
-		"gemini_cli",
 		"copilot",
-		"kiro_cli",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("NewWriterRegistry().List() names = %v, want %v", got, want)

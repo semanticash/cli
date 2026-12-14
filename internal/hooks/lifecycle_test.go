@@ -1572,7 +1572,7 @@ func TestBuildTurnContext_CWDFallback(t *testing.T) {
 	}
 	event := &Event{SessionID: "s-1"}
 
-	ctx := buildTurnContext(preState, event, "gemini-cli")
+	ctx := buildTurnContext(preState, event, "copilot")
 	if ctx.CWD != "/enabled-repo" {
 		t.Fatalf("cwd: got %q, want fallback to state CWD", ctx.CWD)
 	}

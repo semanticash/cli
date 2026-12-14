@@ -268,9 +268,9 @@ func Dispatch(ctx context.Context, provider HookProvider, event *Event, bh *brok
 
 	case IncrementalCapture:
 		// Mid-turn trigger: scan the transcript from the saved offset and
-		// route any new events without running turn-end cleanup. Used by
-		// providers that fire per-edit hooks (e.g. Kiro IDE fileEdited)
-		// to land events during the turn instead of waiting for stop.
+		// route any new events without running turn-end cleanup, for
+		// providers that fire per-edit hooks and want events landed
+		// during the turn instead of waiting for stop.
 		// agentStop is still expected later as a final sweep.
 		if _, err := LoadCaptureState(event.SessionID); err != nil {
 			// No capture state means PromptSubmitted has not pinned a turn
@@ -1011,7 +1011,6 @@ func packageTurnFromState(ctx context.Context, provider HookProvider, event *Eve
 	}
 
 	tc := buildTurnContext(preState, event, provider.Name())
-	tc.SessionID = lineageProviderSessionID(provider, event, preState)
 	prompt, promptErr := provenance.LoadTurnPrompt(ctx, repoPath, tc.Provider, tc.SessionID, tc.TurnID)
 	if promptErr != nil {
 		slog.Debug("provenance: load turn prompt failed", "repo", repoPath, "err", promptErr)
@@ -1067,16 +1066,6 @@ func packageTurnFromState(ctx context.Context, provider HookProvider, event *Eve
 	for _, target := range targets[1:] {
 		provenance.PackageTurn(ctx, target, tc, packageSource)
 	}
-}
-
-// lineageProviderSessionID resolves the lineage session, which may differ from the recorder session.
-func lineageProviderSessionID(provider HookProvider, event *Event, state *CaptureState) string {
-	if derived, ok := provider.(interface{ DeriveProviderSessionID(string) string }); ok {
-		if id := derived.DeriveProviderSessionID(state.TranscriptRef); id != "" {
-			return id
-		}
-	}
-	return event.SessionID
 }
 
 // freezeTurnTokenUsage keeps the first valid usage report for the active turn.

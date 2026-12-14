@@ -30,7 +30,7 @@ func TestProviderFromBundle_ParsesProviderFromHeader(t *testing.T) {
 
 func TestProviderFromBundle_HandlesAllSupportedProviders(t *testing.T) {
 	for _, provider := range []string{
-		"claude-code", "cursor", "gemini-cli", "copilot", "kiro-cli", "kiro-ide",
+		"claude-code", "cursor", "copilot", "codex",
 	} {
 		bundle := []byte("Original session: x (" + provider + ").")
 		if got := ProviderFromBundle(bundle); got != provider {
@@ -152,19 +152,9 @@ var spawnableProviderCases = []struct {
 		argsForBundle: func(p string) []string { return []string{ContinuePromptFor(p)} },
 	},
 	{
-		provider:      "gemini-cli",
-		binary:        "gemini",
-		argsForBundle: func(p string) []string { return []string{"-i", ContinuePromptFor(p)} },
-	},
-	{
 		provider:      "copilot",
 		binary:        "copilot",
 		argsForBundle: func(p string) []string { return []string{"--prompt", ContinuePromptFor(p)} },
-	},
-	{
-		provider:      "kiro-cli",
-		binary:        "kiro-cli",
-		argsForBundle: func(p string) []string { return []string{"chat", ContinuePromptFor(p)} },
 	},
 	{
 		provider:      "codex",
@@ -176,9 +166,8 @@ var spawnableProviderCases = []struct {
 // TestBuildLaunchSpec_SpawnableProvidersWhenBinaryPresent pins
 // the argv shape for every agent the launcher claims to spawn.
 // Drift here means we're feeding the wrong flag to a real agent
-// binary at production time. `-p` to gemini would exit instead
-// of staying interactive, `cursor-agent -p` would do the same,
-// etc. The cases come from spawnableProviderCases.
+// binary at production time. `cursor-agent -p` would exit instead
+// of staying interactive. The cases come from spawnableProviderCases.
 func TestBuildLaunchSpec_SpawnableProvidersWhenBinaryPresent(t *testing.T) {
 	skipIfWindowsSpawn(t)
 	for _, tc := range spawnableProviderCases {
@@ -256,29 +245,6 @@ func TestBuildLaunchSpec_WindowsAlwaysFallsBackToPrint(t *testing.T) {
 				t.Errorf("Windows print message should still name the binary; got:\n%s", spec.Message)
 			}
 		})
-	}
-}
-
-// TestBuildLaunchSpec_KiroIDEStaysManual pins the one provider
-// that intentionally has no spawn path: kiro-ide is the IDE
-// surface, not a CLI. A kiro-ide bundle must produce a graceful
-// manual hint, not an unknown-provider error, since Semantica
-// captures Kiro IDE sessions and may resolve the bundle to that
-// provider.
-func TestBuildLaunchSpec_KiroIDEStaysManual(t *testing.T) {
-	withLookPath(t, map[string]bool{}) // no binaries
-	spec, err := BuildLaunchSpec("kiro-ide", testBundlePath, false)
-	if err != nil {
-		t.Fatalf("BuildLaunchSpec: %v", err)
-	}
-	if spec.Spawn {
-		t.Errorf("kiro-ide must not auto-spawn (no CLI); got spec=%+v", spec)
-	}
-	if !strings.Contains(spec.Message, "kiro-ide") {
-		t.Errorf("manual hint should mention provider name:\n%s", spec.Message)
-	}
-	if !strings.Contains(spec.Message, testBundlePath) {
-		t.Errorf("manual hint should embed the absolute bundle path:\n%s", spec.Message)
 	}
 }
 

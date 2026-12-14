@@ -14,7 +14,7 @@ import (
 // empty string. Tests then re-enable specific targets by setting
 // them to a temp path. This pattern keeps the test deterministic
 // regardless of which agent home dirs (`~/.claude`, `~/.cursor`,
-// `~/.gemini`, `~/.copilot`, `~/.kiro`) happen to exist on the
+// `~/.copilot`, `~/.codex`) happen to exist on the
 // developer machine, and prevents any test from accidentally
 // writing into the developer's real agent dirs.
 func disableAllAgentTargets(t *testing.T) {
@@ -22,9 +22,7 @@ func disableAllAgentTargets(t *testing.T) {
 	for _, env := range []string{
 		ClaudeSkillsDirEnv,
 		CursorSkillsDirEnv,
-		GeminiSkillsDirEnv,
 		CopilotSkillsDirEnv,
-		KiroSkillsDirEnv,
 		CodexSkillsDirEnv,
 	} {
 		t.Setenv(env, "")
@@ -192,9 +190,7 @@ func TestInstall_RejectsSourceWithDirNameMismatch(t *testing.T) {
 	srcRoot := filepath.Join(t.TempDir(), "src")
 	dstRoot := filepath.Join(t.TempDir(), "claude-skills")
 	t.Setenv(ClaudeSkillsDirEnv, dstRoot)
-	t.Setenv(GeminiSkillsDirEnv, "")
 	t.Setenv(CopilotSkillsDirEnv, "")
-	t.Setenv(KiroSkillsDirEnv, "")
 	t.Setenv(CursorSkillsDirEnv, "")
 	t.Setenv(CodexSkillsDirEnv, "")
 
@@ -215,9 +211,7 @@ func TestInstall_RejectsUnsafeDirectoryName(t *testing.T) {
 	srcRoot := filepath.Join(t.TempDir(), "src")
 	dstRoot := filepath.Join(t.TempDir(), "claude-skills")
 	t.Setenv(ClaudeSkillsDirEnv, dstRoot)
-	t.Setenv(GeminiSkillsDirEnv, "")
 	t.Setenv(CopilotSkillsDirEnv, "")
-	t.Setenv(KiroSkillsDirEnv, "")
 	t.Setenv(CursorSkillsDirEnv, "")
 	t.Setenv(CodexSkillsDirEnv, "")
 
@@ -238,9 +232,7 @@ func TestInstall_RejectsEmptySource(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv(ClaudeSkillsDirEnv, filepath.Join(t.TempDir(), "claude-skills"))
-	t.Setenv(GeminiSkillsDirEnv, "")
 	t.Setenv(CopilotSkillsDirEnv, "")
-	t.Setenv(KiroSkillsDirEnv, "")
 	t.Setenv(CursorSkillsDirEnv, "")
 	t.Setenv(CodexSkillsDirEnv, "")
 
@@ -252,9 +244,7 @@ func TestInstall_RejectsEmptySource(t *testing.T) {
 
 func TestInstall_RejectsMissingSource(t *testing.T) {
 	t.Setenv(ClaudeSkillsDirEnv, filepath.Join(t.TempDir(), "claude-skills"))
-	t.Setenv(GeminiSkillsDirEnv, "")
 	t.Setenv(CopilotSkillsDirEnv, "")
-	t.Setenv(KiroSkillsDirEnv, "")
 	t.Setenv(CursorSkillsDirEnv, "")
 	t.Setenv(CodexSkillsDirEnv, "")
 	_, err := Install(context.Background(), InstallOptions{Source: "/nonexistent-skills-dir-12345", CLIVersion: "v0.3.9"})
@@ -332,9 +322,7 @@ func TestUninstall_ForceRemovesEdited(t *testing.T) {
 func TestUninstall_PreservesUnmanagedFiles(t *testing.T) {
 	dstRoot := filepath.Join(t.TempDir(), "claude-skills")
 	t.Setenv(ClaudeSkillsDirEnv, dstRoot)
-	t.Setenv(GeminiSkillsDirEnv, "")
 	t.Setenv(CopilotSkillsDirEnv, "")
-	t.Setenv(KiroSkillsDirEnv, "")
 	t.Setenv(CursorSkillsDirEnv, "")
 	t.Setenv(CodexSkillsDirEnv, "")
 
@@ -365,9 +353,7 @@ func TestUninstall_PreservesUnmanagedFiles(t *testing.T) {
 func TestUninstall_ForceLeavesUnrelatedUserSkills(t *testing.T) {
 	dstRoot := filepath.Join(t.TempDir(), "claude-skills")
 	t.Setenv(ClaudeSkillsDirEnv, dstRoot)
-	t.Setenv(GeminiSkillsDirEnv, "")
 	t.Setenv(CopilotSkillsDirEnv, "")
-	t.Setenv(KiroSkillsDirEnv, "")
 	t.Setenv(CursorSkillsDirEnv, "")
 	t.Setenv(CodexSkillsDirEnv, "")
 
@@ -423,9 +409,7 @@ func TestUninstall_ForceLeavesUnrelatedUserSkills(t *testing.T) {
 func TestUninstall_ForceLeavesUnmanagedFilesInPrefixScope(t *testing.T) {
 	dstRoot := filepath.Join(t.TempDir(), "claude-skills")
 	t.Setenv(ClaudeSkillsDirEnv, dstRoot)
-	t.Setenv(GeminiSkillsDirEnv, "")
 	t.Setenv(CopilotSkillsDirEnv, "")
-	t.Setenv(KiroSkillsDirEnv, "")
 	t.Setenv(CursorSkillsDirEnv, "")
 	t.Setenv(CodexSkillsDirEnv, "")
 
@@ -455,9 +439,7 @@ func TestUninstall_ForceLeavesUnmanagedFilesInPrefixScope(t *testing.T) {
 func TestInstall_RejectsNonPrefixedSkillName(t *testing.T) {
 	srcRoot := filepath.Join(t.TempDir(), "src")
 	t.Setenv(ClaudeSkillsDirEnv, filepath.Join(t.TempDir(), "claude-skills"))
-	t.Setenv(GeminiSkillsDirEnv, "")
 	t.Setenv(CopilotSkillsDirEnv, "")
-	t.Setenv(KiroSkillsDirEnv, "")
 	t.Setenv(CursorSkillsDirEnv, "")
 	t.Setenv(CodexSkillsDirEnv, "")
 
@@ -477,9 +459,7 @@ func TestInstall_RejectsNonPrefixedSkillName(t *testing.T) {
 func TestUninstall_NoSkillsDirIsClean(t *testing.T) {
 	// Skills dir does not exist at all (fresh machine, never installed).
 	t.Setenv(ClaudeSkillsDirEnv, filepath.Join(t.TempDir(), "never-existed", "skills"))
-	t.Setenv(GeminiSkillsDirEnv, "")
 	t.Setenv(CopilotSkillsDirEnv, "")
-	t.Setenv(KiroSkillsDirEnv, "")
 	t.Setenv(CursorSkillsDirEnv, "")
 	t.Setenv(CodexSkillsDirEnv, "")
 	rep, err := Uninstall(false)
@@ -601,9 +581,7 @@ func TestInstall_OnlyCodexDetected(t *testing.T) {
 func TestInstall_NoAgentsDetectedErrors(t *testing.T) {
 	srcRoot := filepath.Join(t.TempDir(), "src")
 	t.Setenv(ClaudeSkillsDirEnv, "")
-	t.Setenv(GeminiSkillsDirEnv, "")
 	t.Setenv(CopilotSkillsDirEnv, "")
-	t.Setenv(KiroSkillsDirEnv, "")
 	t.Setenv(CursorSkillsDirEnv, "")
 	t.Setenv(CodexSkillsDirEnv, "")
 	writeSampleSkill(t, srcRoot)

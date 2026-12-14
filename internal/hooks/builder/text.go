@@ -8,7 +8,7 @@ import (
 
 // TruncateWithEllipsis returns s unchanged when its length is at most
 // max; otherwise it returns the first max bytes followed by "...".
-// Used by the Claude, Cursor, Gemini, and Kiro CLI prompt paths.
+// Used by the Claude and Cursor prompt paths.
 // No whitespace normalization is applied; the input appears in the
 // summary exactly as it was received.
 func TruncateWithEllipsis(s string, max int) string {

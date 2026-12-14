@@ -50,7 +50,7 @@ internal/
   service/              # core business logic (worker, attribution, explain, etc.)
   store/sqlite/         # SQLite storage layer (sqlc-generated)
   git/                  # Git operations (hooks, diff, log)
-  hooks/                # AI provider hook integrations (Claude, Cursor, Gemini, Copilot)
+  hooks/                # AI provider hook integrations (Claude, Codex, Cursor, Copilot)
   broker/               # cross-repo event routing
   version/              # build version injection
 e2e/                    # end-to-end tests (build-tag gated)

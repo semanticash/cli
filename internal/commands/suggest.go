@@ -35,7 +35,7 @@ a concise commit message. Most suggestions are a single sentence, but
 broader changes may use two short adjacent sentences on the same line. Copies it to the clipboard
 automatically.
 
-Requires at least one supported LLM CLI: Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot CLI, or Kiro CLI.`,
+Requires at least one supported LLM CLI: Claude Code, Codex, Cursor, or GitHub Copilot CLI.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			svc := service.NewSuggestService(providers.NewWriterRegistry())
@@ -92,7 +92,7 @@ func newSuggestPRCmd(rootOpts *RootOptions) *cobra.Command {
 		Long: `Analyzes your branch diff against the base branch and generates
 a PR title and body. Aligns with .github/pull_request_template.md if present.
 
-Requires at least one supported LLM CLI: Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot CLI, or Kiro CLI.`,
+Requires at least one supported LLM CLI: Claude Code, Codex, Cursor, or GitHub Copilot CLI.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			svc := service.NewSuggestPRService(providers.NewWriterRegistry())

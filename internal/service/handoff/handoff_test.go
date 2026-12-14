@@ -897,7 +897,7 @@ func TestResolveSession_MultipleMatches_ErrAmbiguous(t *testing.T) {
 }
 
 // TestResolveSession_NonClaudeProvidersResolve confirms the resolver
-// is provider-agnostic. A session captured under cursor (or kiro-cli,
+// is provider-agnostic. A session captured under cursor (or
 // or any other Semantica-tracked agent) is just as eligible to be
 // the handoff source as a Claude Code session.
 func TestResolveSession_CursorProviderResolves(t *testing.T) {
@@ -921,27 +921,6 @@ func TestResolveSession_CursorProviderResolves(t *testing.T) {
 	}
 	if got.Provider != "cursor" {
 		t.Errorf("provider = %q, want cursor", got.Provider)
-	}
-}
-
-func TestResolveSession_KiroCLIProviderResolves(t *testing.T) {
-	repoA := t.TempDir()
-	now := time.Now()
-
-	baseDir := setupCaptureDir(t)
-	writeCaptureState(t, baseDir, captureFixture{
-		SessionID: "kiro-1",
-		Provider:  "kiro-cli",
-		CWD:       repoA,
-		Timestamp: now.UnixMilli(),
-	})
-
-	got, err := resolveSession(repoA, now)
-	if err != nil {
-		t.Fatalf("resolveSession: %v", err)
-	}
-	if got.SessionID != "kiro-1" {
-		t.Errorf("got %q, want kiro-1", got.SessionID)
 	}
 }
 
@@ -1708,18 +1687,15 @@ func TestWrite_LineageFallback_NoCaptureState(t *testing.T) {
 // TestWrite_LineageFallback_ProviderCanonicalization confirms the
 // hook-form translation for every provider whose DB and hook
 // names diverge. Without this, `handoff continue` would receive
-// `claude_code` / `gemini_cli` and fail provider matching.
+// `claude_code` and fail provider matching.
 func TestWrite_LineageFallback_ProviderCanonicalization(t *testing.T) {
 	cases := []struct {
 		dbName       string
 		wantHookName string
 	}{
 		{"claude_code", "claude-code"},
-		{"gemini_cli", "gemini-cli"},
 		{"cursor", "cursor"},
 		{"copilot", "copilot"},
-		{"kiro-cli", "kiro-cli"},
-		{"kiro-ide", "kiro-ide"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.dbName, func(t *testing.T) {
@@ -2001,7 +1977,7 @@ func TestWrite_LineageFallback_StaleSessionIsSkipped(t *testing.T) {
 //   - Pick the named provider's most-recent parent session with
 //     events, regardless of which agent currently holds the
 //     active capture state.
-//   - Translate hook-form names (claude-code, gemini-cli) to the
+//   - Translate hook-form names (claude-code) to the
 //     underscore DB form for the agent_sessions.provider filter.
 //   - Refuse when no recent session matches, with a typed error
 //     the command layer can shape into a helpful message.
@@ -2010,14 +1986,14 @@ func TestWrite_LineageFallback_StaleSessionIsSkipped(t *testing.T) {
 //     subagent rows.
 
 // fromOverrideFixture sets up a repo with a Claude parent session
-// that has events and a Gemini active capture state. Returns the
+// that has events and a Codex active capture state. Returns the
 // repo path, the lineage handle (caller closes), and the event text
 // used to verify source selection.
 type fromOverrideFixture struct {
 	repoPath   string
 	h          *sqlstore.Handle
 	claudeText string
-	geminiText string
+	codexText  string
 	now        time.Time
 }
 
@@ -2043,7 +2019,7 @@ func setupFromOverrideFixture(t *testing.T) fromOverrideFixture {
 	}
 
 	const claudeText = "CLAUDE WORK - the user did this with Claude and wants it in the bundle"
-	const geminiText = "GEMINI WORK - separate gemini session, not what --from claude-code asked for"
+	const codexText = "CODEX WORK - separate codex session, not what --from claude-code asked for"
 
 	mkSession := func(label, dbProvider, eventText string, lastSeen time.Time) {
 		src, _ := h.Queries.UpsertAgentSource(ctx, sqldb.UpsertAgentSourceParams{
@@ -2066,22 +2042,22 @@ func setupFromOverrideFixture(t *testing.T) fromOverrideFixture {
 		})
 	}
 
-	// Claude is older than the active Gemini session. The default
+	// Claude is older than the active Codex session. The default
 	// lineage resolver would not pick this row, but --from
 	// claude-code should.
 	mkSession("claude", "claude_code", claudeText, now.Add(-15*time.Minute))
-	// Gemini session: the currently-active agent. We register a
+	// Codex session: the currently-active agent. We register a
 	// lineage row so the active-capture-state resolver would find
 	// it absent the override; this lets us assert the override
 	// actually moves past the captureState branch.
-	mkSession("gemini", "gemini_cli", geminiText, now.Add(-2*time.Minute))
+	mkSession("codex", "codex", codexText, now.Add(-2*time.Minute))
 
-	// Active Gemini capture state: this is what the user's
+	// Active Codex capture state: this is what the user's
 	// current session looks like from the resolver's perspective.
 	baseDir := setupCaptureDir(t)
 	writeCaptureState(t, baseDir, captureFixture{
-		SessionID: "prov-gemini",
-		Provider:  "gemini-cli",
+		SessionID: "prov-codex",
+		Provider:  "codex",
 		CWD:       repoPath,
 		Timestamp: now.UnixMilli(),
 	})
@@ -2090,15 +2066,15 @@ func setupFromOverrideFixture(t *testing.T) fromOverrideFixture {
 		repoPath:   repoPath,
 		h:          h,
 		claudeText: claudeText,
-		geminiText: geminiText,
+		codexText:  codexText,
 		now:        now,
 	}
 }
 
-// TestWrite_FromOverride_PicksClaudeOverActiveGemini verifies that
+// TestWrite_FromOverride_PicksClaudeOverActiveCodex verifies that
 // explicit provider selection wins over the active capture state.
-// The bundle should use Claude's header and events, not Gemini's.
-func TestWrite_FromOverride_PicksClaudeOverActiveGemini(t *testing.T) {
+// The bundle should use Claude's header and events, not Codex's.
+func TestWrite_FromOverride_PicksClaudeOverActiveCodex(t *testing.T) {
 	fx := setupFromOverrideFixture(t)
 
 	res, err := NewService().Write(context.Background(), Input{
@@ -2114,8 +2090,8 @@ func TestWrite_FromOverride_PicksClaudeOverActiveGemini(t *testing.T) {
 	if !strings.Contains(body, fx.claudeText) {
 		t.Errorf("bundle missing Claude work; --from did not pick the Claude session:\n%s", body)
 	}
-	if strings.Contains(body, fx.geminiText) {
-		t.Errorf("bundle leaked Gemini work; --from must bypass the active session:\n%s", body)
+	if strings.Contains(body, fx.codexText) {
+		t.Errorf("bundle leaked Codex work; --from must bypass the active session:\n%s", body)
 	}
 	if res.Provider != "claude-code" {
 		t.Errorf("Result.Provider = %q, want claude-code (so `handoff continue` defaults to Claude)", res.Provider)
@@ -2128,13 +2104,13 @@ func TestWrite_FromOverride_PicksClaudeOverActiveGemini(t *testing.T) {
 // TestWrite_FromOverride_TranslatesHookFormToDBForm checks that the
 // flag accepts hook-form provider names (the same shape `handoff
 // continue` uses and what users see in skill docs). Internally
-// the resolver must translate claude-code -> claude_code and
-// gemini-cli -> gemini_cli for the agent_sessions.provider filter.
+// the resolver must translate claude-code -> claude_code
+// for the agent_sessions.provider filter.
 // Without the translation the SQL filter would never match.
 func TestWrite_FromOverride_TranslatesHookFormToDBForm(t *testing.T) {
 	fx := setupFromOverrideFixture(t)
 
-	for _, hookForm := range []string{"claude-code", "gemini-cli"} {
+	for _, hookForm := range []string{"claude-code", "codex"} {
 		t.Run(hookForm, func(t *testing.T) {
 			res, err := NewService().Write(context.Background(), Input{
 				RepoPath: fx.repoPath,
@@ -2158,7 +2134,7 @@ func TestWrite_FromOverride_TranslatesHookFormToDBForm(t *testing.T) {
 func TestWrite_FromOverride_NoMatchingProviderErrors(t *testing.T) {
 	fx := setupFromOverrideFixture(t)
 
-	// Repo has claude_code and gemini_cli sessions; ask for cursor.
+	// Repo has claude_code and codex sessions; ask for cursor.
 	_, err := NewService().Write(context.Background(), Input{
 		RepoPath: fx.repoPath,
 		Now:      fx.now,
@@ -2288,12 +2264,12 @@ func TestWrite_FromOverride_RefusesWhenLineageDBMissing(t *testing.T) {
 	repoPath := initGitRepo(t)
 	// Deliberately do not create .semantica/lineage.db.
 
-	// The active Gemini state should not be used when --from asks
+	// The active Codex state should not be used when --from asks
 	// for Claude.
 	baseDir := setupCaptureDir(t)
 	writeCaptureState(t, baseDir, captureFixture{
-		SessionID: "active-gemini-sess",
-		Provider:  "gemini-cli",
+		SessionID: "active-codex-sess",
+		Provider:  "codex",
 		CWD:       repoPath,
 		Timestamp: time.Now().UnixMilli(),
 	})
@@ -2332,8 +2308,8 @@ func TestWrite_FromOverride_RefusesWhenLineageDBUnreadable(t *testing.T) {
 
 	baseDir := setupCaptureDir(t)
 	writeCaptureState(t, baseDir, captureFixture{
-		SessionID: "active-gemini-sess",
-		Provider:  "gemini-cli",
+		SessionID: "active-codex-sess",
+		Provider:  "codex",
 		CWD:       repoPath,
 		Timestamp: time.Now().UnixMilli(),
 	})
@@ -2366,8 +2342,8 @@ func TestWrite_FromOverride_RefusesWhenRepoRowMissing(t *testing.T) {
 
 	baseDir := setupCaptureDir(t)
 	writeCaptureState(t, baseDir, captureFixture{
-		SessionID: "active-gemini-sess",
-		Provider:  "gemini-cli",
+		SessionID: "active-codex-sess",
+		Provider:  "codex",
 		CWD:       repoPath,
 		Timestamp: time.Now().UnixMilli(),
 	})
@@ -2588,18 +2564,18 @@ func TestWrite_MultipleDistinctProviders_ReturnsTypedError(t *testing.T) {
 
 	now := time.Now()
 	baseDir := setupCaptureDir(t)
-	// One Claude, two Gemini, one Cursor. After dedup we expect
+	// One Claude, two Codex, one Cursor. After dedup we expect
 	// three providers in the error payload.
 	writeCaptureState(t, baseDir, captureFixture{
 		SessionID: "c1", Provider: "claude-code",
 		CWD: repoPath, Timestamp: now.UnixMilli(),
 	})
 	writeCaptureState(t, baseDir, captureFixture{
-		SessionID: "g1", Provider: "gemini-cli",
+		SessionID: "g1", Provider: "codex",
 		CWD: repoPath, Timestamp: now.Add(-1 * time.Second).UnixMilli(),
 	})
 	writeCaptureState(t, baseDir, captureFixture{
-		SessionID: "g2", Provider: "gemini-cli",
+		SessionID: "g2", Provider: "codex",
 		CWD: repoPath, Timestamp: now.Add(-2 * time.Second).UnixMilli(),
 	})
 	writeCaptureState(t, baseDir, captureFixture{
@@ -2632,16 +2608,16 @@ func TestWrite_MultipleDistinctProviders_ReturnsTypedError(t *testing.T) {
 		t.Errorf("Providers[0] = %q, want claude-code (most recent)", amb.Providers[0].Provider)
 	}
 
-	// Gemini has two active states; the count must reflect that.
-	var geminiCount int
+	// Codex has two active states; the count must reflect that.
+	var codexCount int
 	for _, p := range amb.Providers {
-		if p.Provider == "gemini-cli" {
-			geminiCount = p.Count
+		if p.Provider == "codex" {
+			codexCount = p.Count
 			break
 		}
 	}
-	if geminiCount != 2 {
-		t.Errorf("gemini-cli count = %d, want 2", geminiCount)
+	if codexCount != 2 {
+		t.Errorf("codex count = %d, want 2", codexCount)
 	}
 }
 
@@ -2661,7 +2637,7 @@ func TestListActiveProviders_FiltersByRepoAndRecency(t *testing.T) {
 		CWD: repoA, Timestamp: now.UnixMilli(),
 	})
 	writeCaptureState(t, baseDir, captureFixture{
-		SessionID: "a-gemini", Provider: "gemini-cli",
+		SessionID: "a-codex", Provider: "codex",
 		CWD: repoA, Timestamp: now.Add(-5 * time.Minute).UnixMilli(),
 	})
 	// Filtered out: in repoB.
@@ -2685,8 +2661,8 @@ func TestListActiveProviders_FiltersByRepoAndRecency(t *testing.T) {
 	if providers[0].Provider != "claude-code" {
 		t.Errorf("providers[0] = %q, want claude-code (most recent)", providers[0].Provider)
 	}
-	if providers[1].Provider != "gemini-cli" {
-		t.Errorf("providers[1] = %q, want gemini-cli", providers[1].Provider)
+	if providers[1].Provider != "codex" {
+		t.Errorf("providers[1] = %q, want codex", providers[1].Provider)
 	}
 }
 

@@ -201,12 +201,6 @@ func attributionAgentName(provider string) string {
 		return "Cursor"
 	case "copilot", "github-copilot":
 		return "GitHub Copilot"
-	case "gemini-cli", "gemini_cli":
-		return "Gemini CLI"
-	case "kiro-cli":
-		return "Kiro CLI"
-	case "kiro-ide":
-		return "Kiro IDE"
 	default:
 		return provider
 	}

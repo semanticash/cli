@@ -13,7 +13,7 @@ All providers share the same downstream packaging model:
 3. **Transcript or trace replay** - Completion hooks read new provider data from the provider's transcript, trace store, or database and capture anything that was not available directly from the hook payload.
 4. **Turn packaging** - Semantica packages a per-turn provenance bundle from the captured prompt and direct step events.
 
-The exact storage and offset model is provider-specific. Some providers read from transcript offsets, some use provider-managed markers, and Kiro IDE scans execution traces at stop time. The background worker runs a reconciliation pass (`reconcileActiveSessions`) to flush any sessions that still have pending capture state, but the worker is not the main capture mechanism.
+The exact storage and offset model is provider-specific. Some providers read from transcript offsets and some use provider-managed markers. The background worker runs a reconciliation pass (`reconcileActiveSessions`) to flush any sessions that still have pending capture state, but the worker is not the main capture mechanism.
 
 ---
 
@@ -161,133 +161,6 @@ Cursor after `semantica enable` so the new hooks are loaded. See the
 
 ---
 
-## Kiro IDE
-
-**Hook config**: `.kiro/hooks/*.kiro.hook`
-
-Kiro IDE stores per-workspace session indexes and per-session history files under its application data directory. Semantica reads the workspace session index plus execution traces to capture file operations and route them to the repo.
-
-### Detection
-
-Detected by checking for Kiro's `globalStorage` directory:
-
-- macOS: `~/Library/Application Support/Kiro/User/globalStorage/kiro.kiroagent/`
-- Windows: `%APPDATA%/Kiro/User/globalStorage/kiro.kiroagent/`
-- Linux: `~/.config/Kiro/User/globalStorage/kiro.kiroagent/`
-
-### Hooks
-
-Semantica installs repo-local Kiro hooks in `.kiro/hooks/` using `runCommand` actions:
-
-- **`promptSubmit`** - Resolves and pins the session history reference for the current workspace so the matching stop hook can reuse it.
-- **`fileEdited`** - Performs incremental mid-turn capture after file edits. The hook includes `patterns: ["**/*"]`, which Kiro requires before `fileEdited` can match.
-- **`agentStop`** - Scans Kiro's execution trace store for the pinned session, extracts file operations, and routes them to the repo.
-
-Unlike Claude, Cursor, Gemini, and Copilot, Kiro IDE does not expose an explicit session ID to external hook commands. Semantica uses a workspace-scoped capture-state key to reuse the session chosen at `promptSubmit` for both incremental `fileEdited` scans and the final `agentStop` sweep. Trace reads filter back to the pinned session and rely on deterministic event IDs for idempotent writes.
-
-### Attribution
-
-Kiro execution traces include structured file operations such as `create`, `replace`, `append`, and `smartRelocate`. Semantica maps create actions to canonical `Write` events and replace/append actions to canonical `Edit` events when the trace includes old and new content, enabling line-level attribution. `smartRelocate` remains file-touch attribution because Kiro does not provide source content for the rename.
-
-### Limitations
-
-- Kiro IDE hook commands do not receive an explicit session ID, so session selection at prompt submission is still best-effort when multiple Kiro chats exist for the same workspace.
-- `smartRelocate` rename actions are attributed at file-touch granularity because there is no old/new content payload to score line by line.
-
----
-
-## Kiro CLI
-
-**Hook config**: `.kiro/agents/semantica.json`
-
-Kiro CLI stores parent conversation history in a SQLite database, writes AgentCrew child sessions as JSONL files, and exposes hook payloads as JSON on stdin. Semantica uses direct hooks as the primary capture path for Kiro CLI 2.2+: prompt, file-edit, shell, subagent, and session-boundary events are emitted from hook payloads as they arrive. Conversation lookup is best-effort and is not required for direct file or shell attribution.
-
-### Detection
-
-Detected by resolving one of the following executables via `PATH`, then common user and package manager install locations (`~/.local/bin`, `/opt/homebrew/bin`, npm/pnpm/bun prefix directories, etc.):
-
-- `kiro-cli`
-- `kiro`
-
-### Hooks
-
-Semantica installs a dedicated repo-local Kiro CLI agent profile at `.kiro/agents/semantica.json` with seven hooks:
-
-- **`agentSpawn`** - Opens a workspace-scoped capture session.
-- **`userPromptSubmit`** - Saves prompt and workspace capture state. Conversation lookup is best-effort.
-- **`preToolUse`** with matcher `subagent` - Captures the AgentCrew dispatch boundary.
-- **`postToolUse`** with matcher `fs_write` - Captures Kiro `write` payloads for create, replace, and insert operations.
-- **`postToolUse`** with matcher `execute_bash` - Captures Kiro `shell` payloads.
-- **`postToolUse`** with matcher `subagent` - Captures the AgentCrew completion boundary.
-- **`stop`** - Closes the workspace-scoped session, discovers child AgentCrew JSONL sessions, and flushes any pending lifecycle work.
-
-Kiro CLI hook payloads include `cwd` and `prompt`, but they do not give Semantica an explicit parent conversation ID. Semantica pairs `userPromptSubmit` and `stop` through a workspace-scoped capture-state key and resolves the active conversation from the current workspace when it is useful. AgentCrew child sessions are discovered from Kiro's session directory with cwd, time-window, and session-shape guards.
-
-### Attribution
-
-Kiro CLI 2.2 file operations arrive as `write` payloads. Semantica maps `create` to `Write`, maps `strReplace` and `insert` to `Edit`, resolves relative paths against the hook working directory, and stores canonical file-edit content for line-level attribution. Shell operations arrive as `shell` payloads and are captured as `Bash` events.
-
-AgentCrew subagent calls are captured at the parent boundary and, when discovery is unambiguous, Semantica replays each child JSONL session to attribute inner `write` and `shell` operations back to the parent turn. Child replay uses Kiro's own `toolUseId` values and links child provider sessions to the parent session for drill-down.
-
-### LLM-backed features
-
-Semantica can use Kiro CLI for playbook generation and other LLM-backed text features when `kiro-cli` is installed. The fallback chain tries Claude Code, Codex, Cursor, Gemini CLI, and GitHub Copilot CLI first, then runs:
-
-```bash
-kiro-cli chat --no-interactive
-```
-
-Kiro CLI authentication is managed by Kiro itself through a cached login or `KIRO_API_KEY`.
-
-### Usage
-
-Kiro CLI stores behavior in named agent configs. Semantica installs a repo-local config named `semantica` at `.kiro/agents/semantica.json`.
-
-If the current Kiro CLI session uses that config, Semantica capture is active. You can select it explicitly:
-
-```bash
-kiro-cli chat --agent semantica
-```
-
-Or make it the default for the current repo so plain `kiro-cli chat` uses it automatically:
-
-```bash
-kiro-cli agent set-default semantica
-```
-
-### Limitations
-
-- Kiro CLI support in `v1` is tied to the repo-local `semantica` agent config. If Kiro CLI is using some other agent config, Semantica hooks will not be active for that session.
-- Kiro CLI hooks do not expose a conversation ID directly, so conversation lookup is best-effort when multiple Kiro CLI chats exist for the same workspace.
-- Direct `postToolUse` hooks own parent file and shell capture. Parent SQLite transcript replay stays disabled to avoid duplicate events with mismatched provider tool IDs.
-- AgentCrew child discovery requires exactly one parent-shaped Kiro session in the same cwd and prompt-to-stop window. If the parent anchor is missing or multiple same-repo parents overlap, Semantica skips child replay rather than attaching children to the wrong parent.
-- If `userPromptSubmit` is missed, later tool hooks may not have capture state to attach to for that turn.
-
----
-
-## Gemini CLI
-
-**Hook config**: `.gemini/settings.json` (repository-local; listed in the
-repository's `info/exclude` when created by Semantica)
-
-Gemini CLI stores conversation history in project-specific directories under
-`~/.gemini/tmp/`. Semantica supports both legacy JSON transcripts and newer
-JSONL transcripts with a header session ID.
-
-### Detection
-
-Detected by checking for the existence of `~/.gemini/tmp/`. The project hash is computed from the repository's absolute path.
-
-### Hooks
-
-Semantica registers hooks in the repository-local `.gemini/settings.json`
-following the same lifecycle pattern as the other providers. File-edit and
-shell tool hooks are captured directly when Gemini emits them, and transcript
-replay fills in session metadata such as model, tokens, and the provider
-session ID.
-
----
-
 ## GitHub Copilot
 
 **Hook config**: `.github/hooks/semantica.json`
@@ -328,11 +201,11 @@ The `task` tool provides the delegated-work prompt at dispatch time. Copilot rep
 
 ## Provider detection
 
-When you run `semantica enable`, the CLI calls each provider's `IsAvailable()` method. Detection varies by provider: some check for an executable on `PATH` and common install locations (Claude Code, Gemini CLI, Kiro CLI, Codex), some check for a provider-specific data directory (Cursor checks `~/.cursor`, Copilot checks `~/.copilot`, Codex checks `~/.codex`), and some check for provider-managed global storage (Kiro IDE). For Claude Code, the CLI also discovers the native binary bundled inside the VS Code extension (`~/.vscode/extensions/anthropic.claude-code-*/resources/native-binary/claude`) when the standalone CLI is not on PATH. Detected providers are recorded as a string array in `.semantica/settings.json`:
+When you run `semantica enable`, the CLI calls each provider's `IsAvailable()` method. Detection varies by provider: some check for an executable on `PATH` and common install locations (Claude Code, Codex), and some check for a provider-specific data directory (Cursor checks `~/.cursor`, Copilot checks `~/.copilot`, Codex checks `~/.codex`). For Claude Code, the CLI also discovers the native binary bundled inside the VS Code extension (`~/.vscode/extensions/anthropic.claude-code-*/resources/native-binary/claude`) when the standalone CLI is not on PATH. Detected providers are recorded as a string array in `.semantica/settings.json`:
 
 ```json
 {
-  "providers": ["claude-code", "codex", "cursor", "kiro-ide", "kiro-cli", "gemini-cli", "copilot"]
+  "providers": ["claude-code", "codex", "cursor", "copilot"]
 }
 ```
 
@@ -353,10 +226,7 @@ If an agent is already running when you enable Semantica, restart or reload/resu
 | Claude Code | Type `/reload-plugins` in the active session, or start a new session |
 | Codex | Start a new session |
 | Cursor IDE | Reload the window (Ctrl+Shift+P > Reload Window) or restart Cursor |
-| Gemini CLI | Start a new session |
 | GitHub Copilot | Restart the IDE or CLI session |
-| Kiro IDE | Reload the workspace or restart Kiro |
-| Kiro CLI | Start a new session |
 
 Until the agent reloads, Semantica cannot capture events from that session and
 commits will show 0% AI attribution.

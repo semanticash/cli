@@ -133,7 +133,7 @@ func TestLoadActiveCaptureStates(t *testing.T) {
 	states := []*CaptureState{
 		{SessionID: "s1", Provider: "claude-code", TranscriptRef: "/t1", TranscriptOffset: 1, Timestamp: 100},
 		{SessionID: "s2", Provider: "cursor", TranscriptRef: "/t2", TranscriptOffset: 2, Timestamp: 200},
-		{SessionID: "s3", Provider: "gemini", TranscriptRef: "/t3", TranscriptOffset: 3, Timestamp: 300},
+		{SessionID: "s3", Provider: "copilot", TranscriptRef: "/t3", TranscriptOffset: 3, Timestamp: 300},
 	}
 
 	for _, s := range states {

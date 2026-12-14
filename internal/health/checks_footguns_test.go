@@ -84,7 +84,7 @@ func TestCheckHookErrors_RecentFailures_WarnGroupedByProviderHook(t *testing.T) 
 	now := time.Now()
 	writeHookErrorRaw(t, dir, now.Add(-1*time.Hour), "claude-code", "PostToolUse", "boom 1")
 	writeHookErrorRaw(t, dir, now.Add(-2*time.Hour), "claude-code", "PostToolUse", "boom 2")
-	writeHookErrorRaw(t, dir, now.Add(-30*time.Minute), "kiro-ide", "agentStop", "kapow")
+	writeHookErrorRaw(t, dir, now.Add(-30*time.Minute), "copilot", "agentStop", "kapow")
 
 	checks := checkHookErrors(context.Background())
 	if checks[0].Status != StatusWarn {
@@ -94,20 +94,20 @@ func TestCheckHookErrors_RecentFailures_WarnGroupedByProviderHook(t *testing.T) 
 		t.Errorf("summary count missing: %q", checks[0].Message)
 	}
 
-	var sawClaudeRow, sawKiroRow bool
+	var sawClaudeRow, sawCopilotRow bool
 	for _, c := range checks[1:] {
 		if strings.Contains(c.Message, "claude-code/PostToolUse: 2") {
 			sawClaudeRow = true
 		}
-		if strings.Contains(c.Message, "kiro-ide/agentStop: 1") {
-			sawKiroRow = true
+		if strings.Contains(c.Message, "copilot/agentStop: 1") {
+			sawCopilotRow = true
 		}
 	}
 	if !sawClaudeRow {
 		t.Errorf("missing claude-code/PostToolUse: 2 row in checks: %+v", checks)
 	}
-	if !sawKiroRow {
-		t.Errorf("missing kiro-ide/agentStop: 1 row in checks: %+v", checks)
+	if !sawCopilotRow {
+		t.Errorf("missing copilot/agentStop: 1 row in checks: %+v", checks)
 	}
 }
 

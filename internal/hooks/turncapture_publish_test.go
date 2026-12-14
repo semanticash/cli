@@ -19,7 +19,7 @@ import (
 )
 
 func TestTurnObservationPublishesContextWithoutAuthorship(t *testing.T) {
-	for _, provider := range []string{"cursor", "claude-code", "kiro-cli", "gemini-cli"} {
+	for _, provider := range []string{"cursor", "claude-code", "copilot", "codex"} {
 		t.Run(provider, func(t *testing.T) { testTurnObservationContext(t, provider) })
 	}
 }
@@ -34,7 +34,7 @@ func turnObservationSummary(provider string, stop *Event, state *CaptureState) s
 	if err != nil {
 		return err.Error()
 	}
-	rec, err := r.ReadTurn(provider, turnCaptureSession(provider, stop), state.TurnObservationKey, state.TurnID)
+	rec, err := r.ReadTurn(provider, stop.SessionID, state.TurnObservationKey, state.TurnID)
 	if err != nil || rec == nil {
 		return fmt.Sprintf("record unavailable: %v", err)
 	}
@@ -48,13 +48,6 @@ func turnObservationSummary(provider string, stop *Event, state *CaptureState) s
 	}
 	return strings.Join(parts, "; ")
 }
-
-type publicationProvider struct {
-	*fakeProvider
-	lineageSession string
-}
-
-func (p *publicationProvider) DeriveProviderSessionID(string) string { return p.lineageSession }
 
 func testTurnObservationContext(t *testing.T, provider string) {
 	ctx := context.Background()
@@ -72,12 +65,8 @@ func testTurnObservationContext(t *testing.T, provider string) {
 	defer func() { _ = broker.Close(a.bh) }()
 	b := newToolWindowWorldAt(t, a.bh, filepath.Join(t.TempDir(), "B"))
 	c := newToolWindowWorldAt(t, a.bh, filepath.Join(t.TempDir(), "C"))
-	p := &publicationProvider{fakeProvider: &fakeProvider{name: provider}}
+	p := &fakeProvider{name: provider}
 	lineageSession := "workspace-session"
-	if provider == "gemini-cli" {
-		lineageSession = "transcript-session"
-		p.lineageSession = lineageSession
-	}
 	prompt := &Event{Type: PromptSubmitted, SessionID: "workspace-session", ProviderSessionID: "native-session", ProviderTurnID: "generation", Prompt: "Change B", CWD: a.repoPath, Timestamp: time.Now().UnixMilli()}
 	if err := Dispatch(ctx, p, prompt, a.bh, nil); err != nil {
 		t.Fatal(err)
@@ -117,14 +106,6 @@ func testTurnObservationContext(t *testing.T, provider string) {
 			t.Fatal(err)
 		}
 		sourceEvents++
-	}
-	if provider == "kiro-cli" || provider == "gemini-cli" {
-		response := provenance.RedactAndStoreResponse(ctx, source, "response", "Changed B.", prompt.Timestamp+1)
-		state.ResponseStatus, state.ResponseHash = response.Status, response.Hash
-		state.ResponseCompletedAt = response.CompletedAt
-		if err := SaveCaptureState(state); err != nil {
-			t.Fatal(err)
-		}
 	}
 	if err := os.WriteFile(filepath.Join(b.repoPath, "inner.txt"), []byte("committed\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -173,9 +154,6 @@ func testTurnObservationContext(t *testing.T, provider string) {
 		if len(projected.Repositories) != 1 || projected.Repositories[0].Subject.RepositoryID != w.repoID || projected.End.TrackedCompletion != "unknown" {
 			t.Fatalf("projection lost identity or uncertainty: %+v", projected)
 		}
-		if provider == "kiro-cli" && projected.SessionID != prompt.ProviderSessionID {
-			t.Fatal("recorder lost native session identity")
-		}
 		if w == b && len(projected.End.Repositories[0].Changes) != 2 {
 			t.Fatal("commit or remaining dirty change missing")
 		}
@@ -206,7 +184,7 @@ func testTurnObservationContext(t *testing.T, provider string) {
 		if packaged.Association.Basis != "turn_observation" || packaged.Association.Authorship != "unknown" {
 			t.Error("bundle lost observation-only association")
 		}
-		if provider != "cursor" {
+		if provider == "claude-code" {
 			var status, responseHash string
 			if err := h.DB.QueryRow(`select response_status, coalesce(response_hash, '') from provenance_manifests where turn_id=? and kind='turn_bundle'`, state.TurnID).Scan(&status, &responseHash); err != nil {
 				t.Fatal(err)

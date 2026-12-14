@@ -2,13 +2,6 @@ package events
 
 import "testing"
 
-func TestHasProviderFileEdit_KiroFileEdit(t *testing.T) {
-	tu := `{"content_types":["kiro_file_edit"],"tools":[{"name":"kiro_file_edit","file_path":"main.go","file_op":"edit"}]}`
-	if !HasProviderFileEdit(tu) {
-		t.Error("expected true for kiro_file_edit")
-	}
-}
-
 func TestHasProviderFileEdit_UnknownTool(t *testing.T) {
 	tu := `{"content_types":["tool_use"],"tools":[{"name":"ReadFile","file_path":"main.go"}]}`
 	if HasProviderFileEdit(tu) {

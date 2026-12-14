@@ -31,7 +31,7 @@ func TestProviderOrchestrationEventsReachSessionRepo(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = sqlstore.Close(h) }()
-	for _, provider := range []string{"claude", "gemini", "kirocli", "copilot", "cursor"} {
+	for _, provider := range []string{"claude", "copilot", "cursor"} {
 		paths, err := filepath.Glob(filepath.Join(provider, "testdata", "direct_emit", "subagent*.golden.json"))
 		if err != nil || len(paths) == 0 {
 			t.Fatalf("%s fixtures: %v %v", provider, paths, err)
