@@ -44,7 +44,7 @@ type StatusResult struct {
 	AutoPlaybook       bool                   `json:"auto_playbook"`
 	GitTrailers        bool                   `json:"git_trailers"`
 	GitHooks           string                 `json:"git_hooks,omitempty"`
-	LastCheckpoint    *LastCheckpointInfo    `json:"last_checkpoint,omitempty"`
+	LastCheckpoint     *LastCheckpointInfo    `json:"last_checkpoint,omitempty"`
 	BlockedBy          *BlockedCheckpointInfo `json:"blocked_by,omitempty"`
 	AuditReadiness     *AuditReadiness        `json:"audit_readiness,omitempty"`
 	RecentSessions     []RecentSessionInfo    `json:"recent_sessions,omitempty"`

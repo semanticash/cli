@@ -23,7 +23,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo "dev
 COMMIT ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo "unknown")
 LDFLAGS  = -X github.com/semanticash/cli/internal/version.Version=$(VERSION) -X github.com/semanticash/cli/internal/version.Commit=$(COMMIT)
 
-.PHONY: dep generate build completions install test test-race test-e2e lint lint-install fmt check-generated clean enable
+.PHONY: dep generate build completions install test test-race test-e2e lint lint-install fmt fmt-check check-generated clean enable
 
 dep:
 	$(GO) mod download
@@ -65,8 +65,15 @@ test-race:
 test-e2e: build
 	$(GO) test -tags e2e -count=1 -timeout 60s -v ./e2e/...
 
-lint: $(GOLANGCI_LINT_BIN)
+lint: fmt-check $(GOLANGCI_LINT_BIN)
 	$(GOLANGCI_LINT_BIN) run
+
+# golangci-lint runs no formatters without a config, so check gofmt here.
+fmt-check:
+	@unformatted="$$(gofmt -s -l .)"; \
+	if [ -n "$$unformatted" ]; then \
+		echo "gofmt needed (run make fmt):"; echo "$$unformatted"; exit 1; \
+	fi
 
 lint-install: $(GOLANGCI_LINT_BIN)
 

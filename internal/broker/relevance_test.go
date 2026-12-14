@@ -30,7 +30,7 @@ func TestSessionTouchesListedRepo(t *testing.T) {
 		{"shell cd", `{"command":"cd /work/listed && make"}`, "/elsewhere", true},
 		{"single quoted", `{"command":"ls '/work/listed'"}`, "/elsewhere", true},
 		{"dotted sibling", `{"file_path":"/work/listed.v2/a.go"}`, "/elsewhere", false},
-		{"sibling name",`{"cwd":"/work/listed-docs","file_path":"/work/listed-docs/a.go"}`, "/work/listed-docs", false},
+		{"sibling name", `{"cwd":"/work/listed-docs","file_path":"/work/listed-docs/a.go"}`, "/work/listed-docs", false},
 		{"sibling then repo", `{"a":"/work/listed-docs/x","b":"/work/listed/y"}`, "/elsewhere", true},
 		{"windows sibling", `{"file_path":` + esc(`C:\Work\Win-docs\a.go`) + `}`, "/elsewhere", false},
 	} {
