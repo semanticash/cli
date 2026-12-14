@@ -85,9 +85,9 @@ func mentionsListedRepo(payload []byte, repos []RegisteredRepo) bool {
 	return false
 }
 
-// containsPath reports whether path occurs in haystack as a whole path or a
-// path prefix: followed by a separator, a closing quote or the end, so /x/api
-// does not match /x/api-docs.
+// containsPath reports whether path occurs in haystack not followed by a
+// character that could continue a folder name, so /x/api does not match
+// /x/api-docs but matches "cd /x/api && make".
 func containsPath(haystack, path []byte) bool {
 	for i := 0; ; {
 		j := bytes.Index(haystack[i:], path)
@@ -95,15 +95,15 @@ func containsPath(haystack, path []byte) bool {
 			return false
 		}
 		end := i + j + len(path)
-		if end == len(haystack) {
-			return true
-		}
-		switch haystack[end] {
-		case '/', '\\', '"':
+		if end == len(haystack) || !continuesName(haystack[end]) {
 			return true
 		}
 		i += j + 1
 	}
+}
+
+func continuesName(c byte) bool {
+	return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || c == '.' || c == '_' || c == '-'
 }
 
 // pathForms returns the lower-case spellings a repository path can take in a
