@@ -15,7 +15,6 @@ const (
 	SubagentCompleted
 	ToolStepCompleted       // state-changing PostToolUse (Write, Edit, Bash)
 	SubagentPromptSubmitted // PreToolUse[Agent] prompt event
-	IncrementalCapture      // mid-turn trigger to scan transcript from saved offset
 	ToolStepStarted         // PreToolUse for tools with paired window capture (Bash)
 	AgentResponseCaptured   // final visible assistant response delivered by a hook
 )

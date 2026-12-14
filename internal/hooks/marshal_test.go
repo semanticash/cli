@@ -7,7 +7,7 @@ import (
 )
 
 func TestMarshalSettingsJSON_DoesNotEscapeShellMetacharacters(t *testing.T) {
-	cmd := GuardedCommand("semantica", "capture gemini-cli after-tool")
+	cmd := GuardedCommand("semantica", "capture copilot postToolUse")
 
 	got, err := MarshalSettingsJSON(map[string]string{"command": cmd})
 	if err != nil {

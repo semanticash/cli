@@ -255,7 +255,7 @@ func checkUnownedCaptureStates(ctx context.Context) []Check {
 			Category: "worker", ID: "cross_repo_capture_states", Status: StatusWarn,
 			Message: fmt.Sprintf("%d capture state(s) deferred by scoped reconciliation (e.g. %s)",
 				len(deferred), strings.Join(sampleOf(deferred), ", ")),
-			Remediation: "the session spans repositories; a later unscoped completion or incremental capture can replay the pending segment",
+			Remediation: "the session spans repositories; a later unscoped completion can replay the pending segment",
 		})
 	}
 	if len(orphaned) > 0 {

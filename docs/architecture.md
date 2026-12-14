@@ -267,7 +267,7 @@ independently of lineage restore functionality.
 ### Local turn observations
 
 Turn observations run automatically through installed hooks for Codex, Claude Code,
-Gemini CLI, Copilot CLI, Cursor IDE, interactive Cursor CLI, and Kiro CLI v2.
+Copilot CLI, Cursor IDE, and interactive Cursor CLI.
 They require no opt-in or additional per-tool snapshots.
 
 At prompt submission, active registered repositories are frozen into one set.
@@ -304,14 +304,8 @@ state after the Bash invocation terminates.
 An empty task inventory does not establish a previously launched task's terminal
 state. Missing inventory or terminal evidence remains unknown.
 
-Gemini CLI uses `BeforeAgent` and `AfterAgent` as turn boundaries. The workspace
-must be trusted for Gemini to load project hooks. Its current
-adapter does not supply paired shell-start and terminal IDs, so shell completion
-remains unknown. End snapshots are still captured; `AfterAgent` alone does not
-establish that all work has finished.
-
 Copilot CLI uses `userPromptSubmitted` and `agentStop` as turn boundaries. Its
-current adapter also lacks paired shell-start and terminal IDs, so tracked
+current adapter lacks paired shell-start and terminal IDs, so tracked
 completion remains unknown without sufficient execution evidence.
 
 Cursor IDE uses `beforeSubmitPrompt` and `stop`, paired by `generation_id`.
@@ -321,14 +315,6 @@ Cursor CLI uses the same boundaries. In CLI version `2026.08.11-e8db854`, the te
 `--print` runs omitted prompt and stop hooks. Tool or session events do not
 substitute for a missing turn boundary.
 
-Kiro CLI v2 uses `userPromptSubmit` and `stop` from the installed Semantica agent
-profile (`kiro-cli chat --agent-engine v2 --agent semantica`). Turn observations
-require its native `session_id`; the workspace-based
-capture-state key remains separate. Missing session IDs do not create or close
-observations. The tested legacy v1 engine omits this identity and does not support
-turn observations. The adapter does not supply paired shell execution IDs, so shell
-completion remains unknown. Kiro IDE is not enabled for turn observations.
-
 At turn completion, each changed, still-enabled repository receives a local
 observation blob and a context event linked by `turn_observation`. Publication
 validates the saved registration, repository, and worktree identities. Each blob
@@ -337,8 +323,7 @@ at the end boundary. Unknown completion remains unknown.
 
 The context event lets turn packaging include the original prompt and available
 final response in the destination repository. Publication and packaging use the
-same lineage session identity, which may differ from the recorder's native session
-identity for Kiro or come from the transcript for Gemini.
+same lineage session identity.
 
 Bundles attached through an observation include
 `repository_association: {"basis":"turn_observation","authorship":"unknown"}`.
@@ -414,7 +399,7 @@ objects copied from the session repository.
 {
   "enabled": true,
   "version": 1,
-  "providers": ["claude-code", "codex", "cursor", "copilot", "gemini-cli", "kiro-cli", "kiro-ide"],
+  "providers": ["claude-code", "codex", "cursor", "copilot"],
   "connected": false,
   "connected_repo_id": "",
   "trailers": true,
@@ -486,8 +471,6 @@ internal/
     claude/                 Claude Code transcript parsing
     copilot/                GitHub Copilot transcript parsing
     cursor/                 Cursor transcript and store parsing
-    gemini/                 Gemini CLI transcript parsing
-    kiro/                   Shared Kiro CLI and IDE extraction
   attribution/              Attribution domain logic
     annotations/            Evidence annotation detection and extraction
     carryforward/           Historical-lookback eligibility
@@ -508,9 +491,6 @@ internal/
     codex/                  Codex CLI hooks
     copilot/                GitHub Copilot CLI hooks
     cursor/                 Cursor IDE and Agent CLI hooks
-    gemini/                 Gemini CLI hooks
-    kirocli/                Kiro CLI hooks and replay
-    kiroide/                Kiro IDE hooks
   launcher/                 Optional launchd, systemd, and Task Scheduler worker
   llm/                      Provider-neutral generation and writer adapters
   mcp/                      MCP server and tool definitions

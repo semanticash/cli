@@ -35,10 +35,9 @@ func NewHandoffCmd(rootOpts *RootOptions) *cobra.Command {
 			"launches a fresh agent session preloaded with the bundle.\n\n" +
 			"Pass --from <provider> to source the bundle from a different " +
 			"agent's recent session in this repo. Example: when you've worked " +
-			"with Claude and now want to continue in Gemini, run " +
-			"`semantica handoff --write --from claude-code` from the Gemini " +
-			"session. Valid providers: claude-code, cursor, gemini-cli, " +
-			"copilot, kiro-cli, kiro-ide.",
+			"with Claude and now want to continue in Cursor, run " +
+			"`semantica handoff --write --from claude-code` from the Cursor " +
+			"session. Valid providers: claude-code, cursor, copilot.",
 		Args:          cobra.NoArgs,
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -52,8 +51,8 @@ func NewHandoffCmd(rootOpts *RootOptions) *cobra.Command {
 
 	cmd.Flags().BoolVar(&write, "write", false, "Write a handoff bundle to .semantica/handoff.md")
 	cmd.Flags().StringVar(&from, "from", "",
-		"source provider for the bundle (claude-code, cursor, gemini-cli, "+
-			"copilot, kiro-cli, kiro-ide); bypasses the active session")
+		"source provider for the bundle (claude-code, cursor, copilot); "+
+			"bypasses the active session")
 	cmd.AddCommand(newHandoffContinueCmd(rootOpts))
 	return cmd
 }

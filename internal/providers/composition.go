@@ -7,9 +7,6 @@ import (
 	"github.com/semanticash/cli/internal/hooks/codex"
 	"github.com/semanticash/cli/internal/hooks/copilot"
 	"github.com/semanticash/cli/internal/hooks/cursor"
-	"github.com/semanticash/cli/internal/hooks/gemini"
-	"github.com/semanticash/cli/internal/hooks/kirocli"
-	"github.com/semanticash/cli/internal/hooks/kiroide"
 	"github.com/semanticash/cli/internal/llm"
 )
 
@@ -20,9 +17,7 @@ func NewWriterRegistry() *llm.WriterRegistry {
 		llm.Claude(),
 		llm.Codex(),
 		llm.Cursor(),
-		llm.Gemini(),
 		llm.Copilot(),
-		llm.KiroCLI(),
 	)
 }
 
@@ -34,8 +29,5 @@ func NewHookRegistry() *hooks.Registry {
 		codex.New(),
 		copilot.New(),
 		cursor.New(),
-		gemini.New(),
-		kirocli.New(),
-		kiroide.New(),
 	)
 }

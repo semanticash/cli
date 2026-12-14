@@ -65,9 +65,6 @@ var directEvidenceProviders = []struct{ provider, file string }{
 	{"claude_code", "probe_claude.txt"},
 	{"codex", "probe_codex.txt"},
 	{"copilot", "probe_copilot.txt"},
-	{"gemini_cli", "probe_gemini.txt"},
-	{"kiro-cli", "probe_kirocli.txt"},
-	{"kiro-ide", "probe_kiroide.txt"},
 }
 
 // insertProviderSource creates a source for one provider.

@@ -36,7 +36,7 @@ func BuildCandidatesFromRows(rows []EventRow, repoRoot string, eligibleFiles map
 			c.ProviderModel[ev.Provider] = ev.Model
 		}
 
-		// Provider file-touch events (Cursor, Copilot, Kiro, Gemini).
+		// Provider file-touch events (Cursor, Copilot).
 		if HasProviderFileEdit(ev.ToolUses) {
 			stats.AIToolEvents++
 			for _, fp := range ExtractProviderFileTouches(ev.ToolUses, repoRoot) {

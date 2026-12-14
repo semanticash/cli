@@ -220,12 +220,8 @@ func displayNameFor(name string) string {
 		return "Codex"
 	case "cursor":
 		return "Cursor"
-	case "gemini_cli":
-		return "Gemini CLI"
 	case "copilot":
 		return "GitHub Copilot CLI"
-	case "kiro_cli":
-		return "Kiro CLI"
 	}
 	return name
 }

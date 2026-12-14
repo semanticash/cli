@@ -119,31 +119,6 @@ func runCursor(ctx context.Context, agentPath, prompt string) (string, error) {
 	return strings.TrimSpace(stdout.String()), nil
 }
 
-// runGemini shells out to the Gemini CLI.
-func runGemini(ctx context.Context, geminiPath, prompt string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, llmShellTimeout)
-	defer cancel()
-
-	cmd := exec.CommandContext(ctx, geminiPath,
-		"-p",
-		prompt,
-	)
-	platform.HideWindow(cmd)
-	cmd.Dir = os.TempDir()
-	cmd.Env = cleanEnv(os.Environ())
-
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-
-	start := time.Now()
-	if err := cmd.Run(); err != nil {
-		return "", formatShellError(ctx, err, &stderr, start)
-	}
-
-	return strings.TrimSpace(stdout.String()), nil
-}
-
 // runCopilot shells out to the GitHub Copilot CLI.
 func runCopilot(ctx context.Context, copilotPath, prompt string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, llmShellTimeout)
@@ -167,42 +142,6 @@ func runCopilot(ctx context.Context, copilotPath, prompt string) (string, error)
 	}
 
 	return strings.TrimSpace(stdout.String()), nil
-}
-
-// runKiroCLI shells out to Kiro CLI in headless mode. Kiro CLI
-// routes status lines to stderr, so stdout contains the model
-// response. Authentication is handled by Kiro CLI through its cached
-// login or KIRO_API_KEY. Failures are reported like the other provider
-// runners so the fallback chain can continue.
-func runKiroCLI(ctx context.Context, kiroPath, prompt string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, llmShellTimeout)
-	defer cancel()
-
-	cmd := exec.CommandContext(ctx, kiroPath,
-		"chat",
-		"--no-interactive",
-		prompt,
-	)
-	platform.HideWindow(cmd)
-	cmd.Dir = os.TempDir()
-	cmd.Env = cleanEnv(os.Environ())
-
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-
-	start := time.Now()
-	if err := cmd.Run(); err != nil {
-		return "", formatShellError(ctx, err, &stderr, start)
-	}
-
-	return cleanKiroCLIResponse(stdout.String()), nil
-}
-
-// cleanKiroCLIResponse strips Kiro CLI's leading chat prompt marker
-// and trims surrounding whitespace.
-func cleanKiroCLIResponse(s string) string {
-	return strings.TrimPrefix(strings.TrimSpace(s), "> ")
 }
 
 // --- Provider discovery ---
@@ -243,16 +182,8 @@ func findCursorAgent() string {
 	return util.ResolveExecutable([]string{"agent"}, filepath.Join(home, ".cursor", "bin", "agent"))
 }
 
-func findGemini() string {
-	return util.ResolveExecutable([]string{"gemini"})
-}
-
 func findCopilot() string {
 	return util.ResolveExecutable([]string{"copilot"})
-}
-
-func findKiroCLI() string {
-	return util.ResolveExecutable([]string{"kiro-cli"})
 }
 
 // --- Helpers ---

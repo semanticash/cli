@@ -86,7 +86,7 @@ const (
 type TouchOrigin string
 
 const (
-	TouchOriginProviderEdit TouchOrigin = "provider_edit" // explicit file-edit tool event (Cursor, Kiro, etc.)
+	TouchOriginProviderEdit TouchOrigin = "provider_edit" // explicit file-edit tool event (Cursor, Copilot, etc.)
 	TouchOriginLineLevel    TouchOrigin = "line_level"    // Claude Edit/Write with payload content
 	TouchOriginToolDelta    TouchOrigin = "tool_delta"    // verified tool-window capture
 	TouchOriginDeletion     TouchOrigin = "deletion"      // bash rm or provider deletion event

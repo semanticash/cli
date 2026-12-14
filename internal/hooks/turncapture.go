@@ -25,24 +25,25 @@ func turnRecorder() (turncapture.Recorder, error) {
 	return turncapture.Recorder{Root: filepath.Join(base, "turn-observations")}, err
 }
 
-func turnCaptureSession(provider string, event *Event) string {
-	if provider == "kiro-cli" {
-		// A workspace key cannot distinguish Kiro conversations.
-		return event.ProviderSessionID
+// turnCaptureProvider reports whether provider records turn observations.
+func turnCaptureProvider(provider string) bool {
+	switch provider {
+	case "codex", "claude-code", "copilot", "cursor":
+		return true
 	}
-	return event.SessionID
+	return false
 }
 
 // beginTurnCapture captures repository baselines for supported providers.
 func beginTurnCapture(ctx context.Context, provider string, event *Event, bh *broker.Handle, offset int) {
-	if provider != "codex" && provider != "claude-code" && provider != "gemini-cli" && provider != "copilot" && provider != "cursor" && provider != "kiro-cli" {
+	if !turnCaptureProvider(provider) {
 		return
 	}
 	// Cursor baselines require a generation ID from the prompt boundary.
 	if provider == "cursor" && event.ProviderTurnID == "" {
 		return
 	}
-	if turnCaptureSession(provider, event) == "" {
+	if event.SessionID == "" {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, turnCaptureTimeout)
@@ -88,7 +89,7 @@ func startTurnCapture(ctx context.Context, r turncapture.Recorder, provider stri
 	}
 	wg.Wait()
 	key := turnObservationKey(event, offset)
-	return r.Begin(ctx, provider, turnCaptureSession(provider, event), event.TurnID, event.ProviderTurnID, key, subjects)
+	return r.Begin(ctx, provider, event.SessionID, event.TurnID, event.ProviderTurnID, key, subjects)
 }
 
 func turnObservationKey(event *Event, offset int) string {
@@ -102,10 +103,10 @@ func turnObservationKey(event *Event, offset int) string {
 }
 
 func observeTurnCapture(ctx context.Context, provider string, event *Event) {
-	if provider != "codex" && provider != "claude-code" && provider != "gemini-cli" && provider != "copilot" && provider != "cursor" && provider != "kiro-cli" {
+	if !turnCaptureProvider(provider) {
 		return
 	}
-	if turnCaptureSession(provider, event) == "" {
+	if event.SessionID == "" {
 		return
 	}
 	evidence, stop := turnEvidence(provider, event)
@@ -121,7 +122,7 @@ func observeTurnCapture(ctx context.Context, provider string, event *Event) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, turnCaptureTimeout)
 	defer cancel()
-	if err := r.Observe(ctx, provider, turnCaptureSession(provider, event), event.ProviderTurnID, evidence, stop); err != nil {
+	if err := r.Observe(ctx, provider, event.SessionID, event.ProviderTurnID, evidence, stop); err != nil {
 		slog.Warn("turn observation evidence failed", "err", err)
 	}
 }

@@ -10,7 +10,7 @@ import (
 
 // canonicalProviders lists provider IDs stored on attribution events.
 var canonicalProviders = []string{
-	"claude_code", "codex", "cursor", "copilot", "gemini_cli", "kiro-cli", "kiro-ide",
+	"claude_code", "codex", "cursor", "copilot",
 }
 
 // TestCandidateBuilder_PreservesProviderIdentity verifies that provider IDs
@@ -55,12 +55,7 @@ func TestDetector_ProviderTouchShapes(t *testing.T) {
 		{"cursor_file_edit", "cursor", "cursor_file_edit", "cursor_edit"},
 		{"cursor_edit", "cursor", "cursor_edit", "cursor_edit"},
 		{"copilot_file_edit", "copilot", "copilot_file_edit", "copilot_file_edit"},
-		{"kiro_file_edit", "kiro-cli", "kiro_file_edit", "kiro_file_edit"},
 		{"codex_file_edit", "codex", "codex_file_edit", "codex_file_edit"},
-		{"gemini_write_file", "gemini_cli", "write_file", "write_file"},
-		{"gemini_edit_file", "gemini_cli", "edit_file", "edit_file"},
-		{"gemini_save_file", "gemini_cli", "save_file", "save_file"},
-		{"gemini_replace", "gemini_cli", "replace", "replace"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

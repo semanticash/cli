@@ -226,10 +226,8 @@ func silentDropChecks(ctx context.Context, opts Options, eventsByProvider map[st
 
 // hasEventsForHookProvider checks the events map under each storage
 // name a hook provider could be persisted as. Hook registry names
-// use dashes ("claude-code", "kiro-ide") while
-// `agent_sessions.provider` historically uses underscores or `_cli`
-// suffixes ("claude_code", "gemini_cli"), so the health check accepts
-// both forms.
+// use dashes ("claude-code") while `agent_sessions.provider` may use
+// underscores ("claude_code"), so the health check accepts both forms.
 func hasEventsForHookProvider(hookName string, eventsByProvider map[string]int64) bool {
 	for _, key := range storageProviderCandidates(hookName) {
 		if eventsByProvider[key] > 0 {
@@ -243,8 +241,6 @@ func storageProviderCandidates(hookName string) []string {
 	switch hookName {
 	case "claude-code":
 		return []string{"claude_code", hookName}
-	case "gemini":
-		return []string{"gemini_cli", hookName}
 	default:
 		dashed := hookName
 		under := strings.ReplaceAll(hookName, "-", "_")

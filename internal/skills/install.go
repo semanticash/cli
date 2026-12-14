@@ -24,21 +24,10 @@ const ClaudeSkillsDirEnv = "SEMANTICA_CLAUDE_SKILLS_DIR"
 // Code does, so the install / uninstall logic is shared.
 const CursorSkillsDirEnv = "SEMANTICA_CURSOR_SKILLS_DIR"
 
-// GeminiSkillsDirEnv mirrors the same pattern for Gemini CLI's
-// user-global skills directory (`~/.gemini/skills`). See
-// geminicli.com/docs/cli/skills.
-const GeminiSkillsDirEnv = "SEMANTICA_GEMINI_SKILLS_DIR"
-
 // CopilotSkillsDirEnv mirrors the same pattern for GitHub
 // Copilot CLI's user-global skills directory (`~/.copilot/skills`).
 // See docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-skills.
 const CopilotSkillsDirEnv = "SEMANTICA_COPILOT_SKILLS_DIR"
-
-// KiroSkillsDirEnv mirrors the same pattern for Kiro's
-// user-global skills directory (`~/.kiro/skills`). The path is
-// shared by Kiro IDE and Kiro CLI; both load skills from the same
-// location. See kiro.dev/docs/cli/skills.
-const KiroSkillsDirEnv = "SEMANTICA_KIRO_SKILLS_DIR"
 
 // CodexSkillsDirEnv mirrors the same pattern for OpenAI Codex's
 // user-global skills directory (`~/.codex/skills`). One target
@@ -509,14 +498,8 @@ func agentTargets() ([]agentTarget, error) {
 	if dir, ok := resolve(CursorSkillsDirEnv, ".cursor"); ok {
 		targets = append(targets, agentTarget{Name: "cursor", Dir: dir})
 	}
-	if dir, ok := resolve(GeminiSkillsDirEnv, ".gemini"); ok {
-		targets = append(targets, agentTarget{Name: "gemini-cli", Dir: dir})
-	}
 	if dir, ok := resolve(CopilotSkillsDirEnv, ".copilot"); ok {
 		targets = append(targets, agentTarget{Name: "copilot", Dir: dir})
-	}
-	if dir, ok := resolve(KiroSkillsDirEnv, ".kiro"); ok {
-		targets = append(targets, agentTarget{Name: "kiro", Dir: dir})
 	}
 	if dir, ok := resolve(CodexSkillsDirEnv, ".codex"); ok {
 		targets = append(targets, agentTarget{Name: "codex", Dir: dir})

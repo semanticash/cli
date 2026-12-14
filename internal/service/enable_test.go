@@ -30,7 +30,7 @@ func initGitRepo(t *testing.T) string {
 	t.Setenv("SEMANTICA_HOME", filepath.Join(dir, ".semantica-global"))
 
 	// Isolate HOME so provider DetectAll calls don't scan real
-	// ~/.claude/, ~/.cursor/, ~/.gemini/ directories (which is slow).
+	// ~/.claude/, ~/.cursor/, ~/.copilot/ directories (which is slow).
 	t.Setenv("HOME", dir)
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(dir, ".claude-config"))
 	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(dir, ".gitconfig-global"))

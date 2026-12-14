@@ -41,14 +41,13 @@ Initializes Semantica in the current repo and adds it to the list of recorded re
 semantica enable                             # First-time setup (interactive provider selection)
 semantica enable --force                     # Re-detect providers and reinstall agent hooks
 semantica enable --providers claude-code     # Non-interactive: specify providers directly
-semantica enable --providers kiro-ide        # Install Kiro IDE hooks only
-semantica enable --providers kiro-cli        # Install Kiro CLI hooks only
+semantica enable --providers cursor,copilot  # Install Cursor and Copilot hooks only
 ```
 
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--force` | `false` | Reinitialize Semantica state if already enabled |
-| `--providers` | | Agents to install hooks for (e.g. `claude-code,cursor,kiro-ide,kiro-cli`) |
+| `--providers` | | Agents to install hooks for (e.g. `claude-code,cursor,copilot`) |
 | `--json` | `false` | Output as JSON |
 
 ### `semantica disable`
@@ -150,7 +149,7 @@ The `--generate` flag spawns a background LLM call. Run `explain` again after a 
 
 ### `semantica suggest commit`
 
-Generates a concise commit message from all uncommitted changes (staged, unstaged, and untracked). Most suggestions are a single sentence, but broader diffs may use two short adjacent sentences on the same line. Analyzes the diff and recent AI session context using the first available LLM provider (Claude Code, Cursor CLI, Gemini CLI, or Copilot CLI). Copies the result to the clipboard automatically.
+Generates a concise commit message from all uncommitted changes (staged, unstaged, and untracked). Most suggestions are a single sentence, but broader diffs may use two short adjacent sentences on the same line. Analyzes the diff and recent AI session context using the first available LLM provider (Claude Code, Codex, Cursor CLI, or Copilot CLI). Copies the result to the clipboard automatically.
 
 ```bash
 semantica suggest commit
@@ -395,7 +394,7 @@ Settings live in `.semantica/settings.json`:
 {
   "enabled": true,
   "version": 1,
-  "providers": ["claude-code", "cursor", "kiro-cli"],
+  "providers": ["claude-code", "cursor", "copilot"],
   "connected": false,
   "connected_repo_id": "",
   "trailers": true,

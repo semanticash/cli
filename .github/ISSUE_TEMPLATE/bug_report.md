@@ -33,6 +33,6 @@ What actually happened. Include error messages or log output if available.
 
 **Additional context**
 
-- AI provider(s) in use (Claude Code, Cursor, Gemini CLI, Copilot)
+- AI provider(s) in use (Claude Code, Codex, Cursor, Copilot)
 - Relevant `.semantica/activity.log` output (hook/capture issues)
 - Relevant `.semantica/worker.log` output (worker/attribution issues)

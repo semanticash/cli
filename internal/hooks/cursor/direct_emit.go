@@ -365,8 +365,8 @@ func extractCursorToolOutput(toolOutput string) string {
 }
 
 // storeRawHookPayload stores the hook payload bytes without the
-// shared {tool_input, tool_response} wrapper that Claude, Copilot,
-// Gemini, and Kiro CLI use. Cursor's incoming hook payload is the
+// shared {tool_input, tool_response} wrapper that Claude and Copilot
+// use. Cursor's incoming hook payload is the
 // tool_input for downstream consumers, so wrapping it again would
 // double-encode. The helper stays in Cursor's glue to preserve the
 // current wire shape.

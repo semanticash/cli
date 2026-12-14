@@ -259,7 +259,7 @@ func TestInitRepoWithActiveStates_EmitsValidJSON(t *testing.T) {
 func TestHandoffWrite_NonInteractive_AmbiguousEnumeratesProviders(t *testing.T) {
 	dir := initRepoWithActiveStates(t, []struct{ sessionID, provider string }{
 		{"claude-1", "claude-code"},
-		{"gemini-1", "gemini-cli"},
+		{"codex-1", "codex"},
 		{"cursor-1", "cursor"},
 	})
 
@@ -270,7 +270,7 @@ func TestHandoffWrite_NonInteractive_AmbiguousEnumeratesProviders(t *testing.T) 
 		t.Fatalf("expected ambiguity error; stdout=%q", out)
 	}
 	msg := err.Error()
-	for _, p := range []string{"claude-code", "gemini-cli", "cursor"} {
+	for _, p := range []string{"claude-code", "codex", "cursor"} {
 		if !strings.Contains(msg, p) {
 			t.Errorf("error message should enumerate active provider %q; got %q", p, msg)
 		}
@@ -290,7 +290,7 @@ func TestHandoffWrite_NonInteractive_AmbiguousEnumeratesProviders(t *testing.T) 
 func TestHandoffWrite_Interactive_PickerRoutesThroughFromFlag(t *testing.T) {
 	dir := initRepoWithActiveStates(t, []struct{ sessionID, provider string }{
 		{"claude-1", "claude-code"},
-		{"gemini-1", "gemini-cli"},
+		{"codex-1", "codex"},
 	})
 
 	// Force the interactive gate; the real check would fail under
@@ -319,8 +319,8 @@ func TestHandoffWrite_Interactive_PickerRoutesThroughFromFlag(t *testing.T) {
 	for _, p := range pickedCandidates {
 		gotProviders[p.Provider] = true
 	}
-	if !gotProviders["claude-code"] || !gotProviders["gemini-cli"] {
-		t.Errorf("picker candidates should include claude-code and gemini-cli; got %+v", pickedCandidates)
+	if !gotProviders["claude-code"] || !gotProviders["codex"] {
+		t.Errorf("picker candidates should include claude-code and codex; got %+v", pickedCandidates)
 	}
 
 	// The recursion calls Write with From="claude-code". With no
@@ -377,7 +377,7 @@ func TestHandoffWrite_AutoCollapse_FailureOmitsDropFromHint(t *testing.T) {
 func TestHandoffWrite_Interactive_PickerReEntryErrorOmitsFromHint(t *testing.T) {
 	dir := initRepoWithActiveStates(t, []struct{ sessionID, provider string }{
 		{"claude-1", "claude-code"},
-		{"gemini-1", "gemini-cli"},
+		{"codex-1", "codex"},
 	})
 
 	origGate := isInteractiveCmdFn
@@ -386,7 +386,7 @@ func TestHandoffWrite_Interactive_PickerReEntryErrorOmitsFromHint(t *testing.T) 
 
 	origPicker := pickActiveProviderFn
 	pickActiveProviderFn = func(_ *cobra.Command, _ []handoff.ActiveProvider) (string, error) {
-		return "gemini-cli", nil
+		return "codex", nil
 	}
 	t.Cleanup(func() { pickActiveProviderFn = origPicker })
 
@@ -401,7 +401,7 @@ func TestHandoffWrite_Interactive_PickerReEntryErrorOmitsFromHint(t *testing.T) 
 		t.Errorf("picker-re-entry error must not advise dropping --from "+
 			"(user never typed it); got %q", msg)
 	}
-	if !strings.Contains(msg, "selected provider gemini-cli") {
+	if !strings.Contains(msg, "selected provider codex") {
 		t.Errorf("picker-re-entry error should name the picked provider; got %q", msg)
 	}
 	if !strings.Contains(msg, "choose another provider") &&

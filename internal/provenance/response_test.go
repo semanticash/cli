@@ -278,9 +278,8 @@ func TestCaptureFinalResponse_MalformedPayloadIsMissing(t *testing.T) {
 }
 
 func TestCaptureFinalResponse_UnsupportedProvider(t *testing.T) {
-	// Gemini CLI and Kiro CLI responses remain unsupported because their
-	// completion hooks can continue after firing.
-	for _, provider := range []string{"gemini_cli", "gemini-cli", "kiro_cli", "kiro-cli"} {
+	// Providers without a final-response reader report unsupported.
+	for _, provider := range []string{"other_agent", "other-agent"} {
 		t.Run(provider, func(t *testing.T) {
 			w := newResponseWorld(t, provider)
 			w.addAssistantEvent(t, "turn-1", 100, []map[string]any{textBlock("done")})

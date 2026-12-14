@@ -210,9 +210,8 @@ func TestStorageProviderCandidates_KnownTranslations(t *testing.T) {
 		want []string
 	}{
 		{"claude-code", []string{"claude_code", "claude-code"}},
-		{"gemini", []string{"gemini_cli", "gemini"}},
 		{"cursor", []string{"cursor"}},
-		{"kiro-ide", []string{"kiro-ide", "kiro_ide"}},
+		{"other-agent", []string{"other-agent", "other_agent"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.hook, func(t *testing.T) {
@@ -340,10 +339,10 @@ func TestActiveProvidersForRepo_FiltersByCwdAndWindow(t *testing.T) {
 	writeState(t, baseDir, "fresh-repoA", "claude-code", repoA, now)
 	writeState(t, baseDir, "stale-repoA", "cursor", repoA, stale)
 	writeState(t, baseDir, "fresh-repoB", "copilot", repoB, now)
-	writeState(t, baseDir, "no-cwd", "gemini", "", now)
+	writeState(t, baseDir, "no-cwd", "codex", "", now)
 	// A state file with Timestamp == 0 must not count as
 	// fresh activity, even when its CWD is inside this repo.
-	writeState(t, baseDir, "zero-ts-repoA", "kiro-cli", repoA, 0)
+	writeState(t, baseDir, "zero-ts-repoA", "other-agent", repoA, 0)
 
 	got := activeProvidersForRepo(repoA, since)
 
@@ -356,10 +355,10 @@ func TestActiveProvidersForRepo_FiltersByCwdAndWindow(t *testing.T) {
 	if got["copilot"] {
 		t.Errorf("other-repo state must not count: %+v", got)
 	}
-	if got["gemini"] {
+	if got["codex"] {
 		t.Errorf("missing-CWD state must not be misattributed: %+v", got)
 	}
-	if got["kiro-cli"] {
+	if got["other-agent"] {
 		t.Errorf("zero-timestamp state must not count as active: %+v", got)
 	}
 }

@@ -308,9 +308,8 @@ func TestWriterRegistry_AllFailChainedError(t *testing.T) {
 // TestWriterRegistry_NotInstalledMessageEnumeratesAllWriters guards
 // the "no AI CLI found" install hint. The message is built from
 // registry.List() so new writers auto-include without manual edits.
-// The production registry (Claude / Codex / Cursor / Gemini /
-// Copilot / Kiro CLI) must produce a message that names every
-// installable CLI.
+// The production registry (Claude / Codex / Cursor / Copilot) must
+// produce a message that names every installable CLI.
 func TestWriterRegistry_NotInstalledMessageEnumeratesAllWriters(t *testing.T) {
 	none := &unavailableWriter{name: "claude_code", t: t}
 	noneCodex := &unavailableWriter{name: "codex", t: t}

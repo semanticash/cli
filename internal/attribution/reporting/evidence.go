@@ -10,7 +10,7 @@ import "fmt"
 // present. Otherwise the function falls through to touch-based
 // classes; ProviderOnlyLines > 0 with a TouchOriginProviderEdit
 // resolves to EvidenceProviderTouch, which is the canonical
-// shape for Cursor / Copilot / Gemini / Kiro that report file
+// shape for Cursor / Copilot that report file
 // edits without line-level payload.
 func ResolveFileEvidence(fs FileScoreInput, touch TouchOrigin, isCarryForward bool) EvidenceClass {
 	aiLines := fs.ExactLines + fs.FormattedLines + fs.ModifiedLines

@@ -15,8 +15,6 @@ import (
 	"github.com/semanticash/cli/internal/hooks/codex"
 	"github.com/semanticash/cli/internal/hooks/copilot"
 	"github.com/semanticash/cli/internal/hooks/cursor"
-	"github.com/semanticash/cli/internal/hooks/gemini"
-	"github.com/semanticash/cli/internal/hooks/kirocli"
 )
 
 // blobStore keeps emitted payloads in memory for candidate construction.
@@ -86,18 +84,6 @@ func TestProviderSurface_LineLevelBinding(t *testing.T) {
 			emitter:      copilot.New(),
 			event:        toolStep("Write", repoRoot, `{"path":"/repo/new.txt","file_text":"hello\n"}`),
 			wantProvider: "copilot", wantFile: "new.txt", wantLine: "hello",
-		},
-		{
-			name:         "gemini_write",
-			emitter:      gemini.New(),
-			event:        toolStep("Write", repoRoot, `{"file_path":"/repo/new.go","content":"package main\n"}`),
-			wantProvider: "gemini_cli", wantFile: "new.go", wantLine: "package main",
-		},
-		{
-			name:         "kirocli_write",
-			emitter:      kirocli.New(),
-			event:        toolStep("Write", repoRoot, `{"command":"create","path":"/repo/new.go","content":"package main\n"}`),
-			wantProvider: "kiro-cli", wantFile: "new.go", wantLine: "package main",
 		},
 	}
 	for _, c := range cases {

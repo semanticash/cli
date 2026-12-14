@@ -401,10 +401,7 @@ var ProviderGitignorePaths = map[string]string{
 	"claude-code": ".claude/settings.local.json",
 	"codex":       ".codex/hooks.json",
 	"cursor":      ".cursor/hooks.json",
-	"gemini-cli":  ".gemini/settings.json",
 	"copilot":     ".github/hooks/semantica.json",
-	"kiro-ide":    ".kiro/hooks/",
-	"kiro-cli":    ".kiro/agents/semantica.json",
 }
 
 // SnapshotProviderConfigs returns provider config files that already exist.

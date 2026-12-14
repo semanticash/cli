@@ -40,7 +40,7 @@ func observationRecords(t *testing.T, home string) []turncapture.Record {
 }
 
 func TestDispatchTurnCaptureCrossRepoByDefault(t *testing.T) {
-	for _, provider := range []string{"codex", "claude-code", "gemini-cli", "copilot", "cursor", "kiro-cli"} {
+	for _, provider := range []string{"codex", "claude-code", "copilot", "cursor"} {
 		t.Run(provider, func(t *testing.T) {
 			home := t.TempDir()
 			t.Setenv("SEMANTICA_HOME", home)
@@ -112,7 +112,7 @@ func TestDispatchTurnCaptureCrossRepoByDefault(t *testing.T) {
 }
 
 func TestTurnCaptureUnsupportedProviderDoesNotCreateStorage(t *testing.T) {
-	for _, provider := range []string{"kiro-ide"} {
+	for _, provider := range []string{"other-agent"} {
 		t.Run(provider, func(t *testing.T) {
 			home := t.TempDir()
 			t.Setenv("SEMANTICA_HOME", home)
@@ -150,47 +150,6 @@ func TestCursorTurnCaptureRequiresPromptGeneration(t *testing.T) {
 	}
 }
 
-func TestKiroTurnCaptureSeparatesSessionsInSameWorkspace(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("SEMANTICA_HOME", home)
-	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
-	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
-	world := newToolWindowWorld(t, home, "repo")
-	defer func() { _ = broker.Close(world.bh) }()
-	ctx := context.Background()
-	missing := &Event{SessionID: "workspace", TurnID: "turn", Prompt: "same prompt"}
-	beginTurnCapture(ctx, "kiro-cli", missing, world.bh, 0)
-	if len(observationRecords(t, home)) != 0 {
-		t.Fatal("missing native session created an observation")
-	}
-	for _, session := range []string{"native-A", "native-B"} {
-		event := *missing
-		event.ProviderSessionID = session
-		beginTurnCapture(ctx, "kiro-cli", &event, world.bh, 0)
-	}
-	if len(observationRecords(t, home)) != 2 {
-		t.Fatal("native sessions shared a turn observation")
-	}
-	observeTurnCapture(ctx, "kiro-cli", &Event{Type: AgentCompleted, SessionID: "workspace"})
-	for _, rec := range observationRecords(t, home) {
-		if rec.End != nil {
-			t.Fatal("missing native session closed another session")
-		}
-	}
-	observeTurnCapture(ctx, "kiro-cli", &Event{Type: AgentCompleted, SessionID: "workspace", ProviderSessionID: "native-A"})
-	for _, rec := range observationRecords(t, home) {
-		if (rec.End != nil) != (rec.SessionID == "native-A") {
-			t.Fatalf("completion crossed sessions: %+v", rec)
-		}
-	}
-	observeTurnCapture(ctx, "kiro-cli", &Event{Type: AgentCompleted, SessionID: "workspace", ProviderSessionID: "native-B"})
-	for _, rec := range observationRecords(t, home) {
-		if rec.End == nil || rec.End.TrackedCompletion != "unknown" {
-			t.Fatalf("completion missing or overstated: %+v", rec)
-		}
-	}
-}
-
 func TestCursorTurnEvidencePairsShellExecution(t *testing.T) {
 	start, _ := turnEvidence("cursor", &Event{Type: ToolStepStarted, ToolName: "Bash", ToolUseID: "shell"})
 	post, _ := turnEvidence("cursor", &Event{Type: ToolStepCompleted, ToolName: "Bash", ToolUseID: "shell"})
@@ -204,7 +163,7 @@ func TestCursorTurnEvidencePairsShellExecution(t *testing.T) {
 }
 
 func TestDefaultTurnCaptureSnapshotFailureDoesNotFailDispatch(t *testing.T) {
-	for _, provider := range []string{"codex", "claude-code", "gemini-cli", "copilot", "cursor", "kiro-cli"} {
+	for _, provider := range []string{"codex", "claude-code", "copilot", "cursor"} {
 		t.Run(provider, func(t *testing.T) {
 			home := t.TempDir()
 			t.Setenv("SEMANTICA_HOME", home)
@@ -232,7 +191,7 @@ func TestDefaultTurnCaptureSnapshotFailureDoesNotFailDispatch(t *testing.T) {
 }
 
 func TestUnpairedShellCompletionRemainsUnknown(t *testing.T) {
-	for _, provider := range []string{"gemini-cli", "copilot", "cursor", "kiro-cli"} {
+	for _, provider := range []string{"copilot", "cursor"} {
 		t.Run(provider, func(t *testing.T) {
 			evidence, stop := turnEvidence(provider, &Event{Type: ToolStepCompleted, ToolName: "Bash", ToolUseID: "step-1"})
 			if stop || len(evidence) != 1 || evidence[0].Kind != "execution_terminal" {
@@ -424,7 +383,7 @@ func assertNoTurnSecret(t *testing.T, root, secret string) {
 }
 
 func TestTurnEvidenceNeverPersistsBashOutput(t *testing.T) {
-	for _, provider := range []string{"codex", "claude-code", "gemini-cli", "copilot", "cursor", "kiro-cli"} {
+	for _, provider := range []string{"codex", "claude-code", "copilot", "cursor"} {
 		t.Run(provider, func(t *testing.T) {
 			home := t.TempDir()
 			t.Setenv("SEMANTICA_HOME", home)
@@ -460,7 +419,7 @@ func TestTurnEvidenceNeverPersistsBashOutput(t *testing.T) {
 }
 
 func TestTurnCaptureOwnershipIgnoresRetiredGate(t *testing.T) {
-	for _, provider := range []string{"codex", "claude-code", "gemini-cli", "copilot", "cursor", "kiro-cli"} {
+	for _, provider := range []string{"codex", "claude-code", "copilot", "cursor"} {
 		for _, secondEnabled := range []string{"0", "1"} {
 			t.Run(provider+"/second_enabled_"+secondEnabled, func(t *testing.T) {
 				home := t.TempDir()

@@ -717,7 +717,7 @@ func TestFormatAttributionTrailers_MixedLineAndProviderOnly(t *testing.T) {
 
 // TestFormatAttributionTrailers_SameProviderMixedEvidence verifies
 // the case where a single provider contributes both line-level
-// and provider-only evidence (e.g. one Cursor/Gemini turn lands
+// and provider-only evidence (e.g. one Cursor turn lands
 // a payload, another doesn't). The trailer for that provider
 // must surface both counts.
 func TestFormatAttributionTrailers_SameProviderMixedEvidence(t *testing.T) {
