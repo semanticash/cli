@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -20,7 +21,7 @@ import (
 	agentclaude "github.com/semanticash/cli/internal/agents/claude"
 	"github.com/semanticash/cli/internal/broker"
 	"github.com/semanticash/cli/internal/hooks"
-	"github.com/semanticash/cli/internal/platform"
+	"github.com/semanticash/cli/internal/hooks/hookconfig"
 	"github.com/semanticash/cli/internal/util"
 )
 
@@ -41,243 +42,157 @@ func (p *Provider) IsAvailable() bool {
 		return true
 	}
 	// Claude Code installed via VS Code extension or desktop app creates
-	// ~/.claude without adding the CLI binary to PATH.
-	home, err := os.UserHomeDir()
+	// its config dir without adding the CLI binary to PATH.
+	dir, err := configDir()
 	if err != nil {
 		return false
 	}
-	_, err = os.Stat(filepath.Join(home, ".claude"))
+	_, err = os.Stat(dir)
 	return err == nil
-}
-
-type hookMatcher struct {
-	Matcher string      `json:"matcher"`
-	Hooks   []hookEntry `json:"hooks"`
-}
-
-type hookEntry struct {
-	Type    string `json:"type"`
-	Command string `json:"command"`
 }
 
 const semanticaMarker = "semantica capture claude-code"
 
-func (p *Provider) InstallHooks(ctx context.Context, repoRoot string, binaryPath string) (int, error) {
-	settingsPath := filepath.Join(repoRoot, ".claude", "settings.local.json")
-	if err := os.MkdirAll(filepath.Dir(settingsPath), 0o755); err != nil {
-		return 0, fmt.Errorf("mkdir .claude: %w", err)
+// hookLayout is Claude Code's settings.json hooks layout.
+var hookLayout = hookconfig.Layout{Nested: true, CommandKey: "command", TimeoutKey: "timeout"}
+
+// userHooks are the hooks installed in the user's settings. None runs before
+// a tool: Cursor imports these hooks, and a pre-tool hook that fails there
+// can block every tool call.
+func userHooks() []hookconfig.Hook {
+	def := func(event, matcher, name string) hookconfig.Hook {
+		return hookconfig.Hook{
+			Event:   event,
+			Matcher: matcher,
+			Command: hooks.GuardedCommand(hooks.ManagedCommand, "capture claude-code "+name),
+			Timeout: hooks.UserHookTimeout,
+		}
 	}
-
-	bin := binaryPath
-	if bin == "" {
-		bin = "semantica"
+	return []hookconfig.Hook{
+		def("UserPromptSubmit", "", "user-prompt-submit"),
+		def("Stop", "", "stop"),
+		def("PostToolUse", "Agent", "post-agent"),
+		def("PostToolUse", "Write", "post-write"),
+		def("PostToolUse", "Edit", "post-edit"),
+		def("PostToolUse", "Bash", "post-bash"),
+		def("SessionStart", "", "session-start"),
+		def("SessionEnd", "", "session-end"),
 	}
-
-	hookDefs := []struct {
-		hookPoint string
-		matcher   string
-		command   string
-	}{
-		{"UserPromptSubmit", "", hooks.GuardedCommand(bin, "capture claude-code user-prompt-submit")},
-		{"Stop", "", hooks.GuardedCommand(bin, "capture claude-code stop")},
-		{"PreToolUse", "Agent", hooks.GuardedCommand(bin, "capture claude-code pre-agent")},
-		{"PostToolUse", "Agent", hooks.GuardedCommand(bin, "capture claude-code post-agent")},
-		{"PostToolUse", "Write", hooks.GuardedCommand(bin, "capture claude-code post-write")},
-		{"PostToolUse", "Edit", hooks.GuardedCommand(bin, "capture claude-code post-edit")},
-		{"PreToolUse", "Bash", hooks.GuardedCommand(bin, "capture claude-code pre-bash")},
-		{"PostToolUse", "Bash", hooks.GuardedCommand(bin, "capture claude-code post-bash")},
-		{"SessionStart", "", hooks.GuardedCommand(bin, "capture claude-code session-start")},
-		{"SessionEnd", "", hooks.GuardedCommand(bin, "capture claude-code session-end")},
-	}
-
-	// Serialize the complete settings merge.
-	count := 0
-	err := platform.UpdateFileLocked(ctx, settingsPath, 0o644, func(current []byte) ([]byte, error) {
-		count = 0
-		raw := make(map[string]json.RawMessage)
-		if len(current) > 0 {
-			if err := json.Unmarshal(current, &raw); err != nil {
-				return nil, fmt.Errorf("parse existing %s: %w", settingsPath, err)
-			}
-		}
-		existingHooks := make(map[string][]hookMatcher)
-		if h, ok := raw["hooks"]; ok {
-			if err := json.Unmarshal(h, &existingHooks); err != nil {
-				return nil, fmt.Errorf("parse hooks in %s: %w", settingsPath, err)
-			}
-		}
-
-		for _, def := range hookDefs {
-			// Match the command for this hook point and matcher.
-			matchers := existingHooks[def.hookPoint]
-			found := false
-			for _, m := range matchers {
-				if m.Matcher != def.matcher {
-					continue
-				}
-				for _, h := range m.Hooks {
-					if strings.Contains(h.Command, semanticaMarker) {
-						found = true
-						break
-					}
-				}
-				if found {
-					break
-				}
-			}
-			if found {
-				count++
-				continue
-			}
-
-			existingHooks[def.hookPoint] = append(matchers, hookMatcher{
-				Matcher: def.matcher,
-				Hooks:   []hookEntry{{Type: "command", Command: def.command}},
-			})
-			count++
-		}
-
-		hooksJSON, err := hooks.MarshalCompactJSON(existingHooks)
-		if err != nil {
-			return nil, fmt.Errorf("marshal hooks: %w", err)
-		}
-		raw["hooks"] = json.RawMessage(hooksJSON)
-		out, err := hooks.MarshalSettingsJSON(raw)
-		if err != nil {
-			return nil, fmt.Errorf("marshal settings: %w", err)
-		}
-		return out, nil
-	})
-	if err != nil {
-		return 0, err
-	}
-	return count, nil
 }
 
-func (p *Provider) UninstallHooks(ctx context.Context, repoRoot string) error {
-	// Remove from both settings.local.json (current) and settings.json (legacy)
-	// so upgrades from older versions clean up properly.
+// configDir returns $CLAUDE_CONFIG_DIR or ~/.claude.
+func configDir() (string, error) {
+	if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" {
+		return dir, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("resolve home directory: %w", err)
+	}
+	return filepath.Join(home, ".claude"), nil
+}
+
+func userSettingsPath() (string, error) {
+	dir, err := configDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "settings.json"), nil
+}
+
+// managedSettingsPath is the machine-wide policy file; a test seam.
+var managedSettingsPath = func() string {
+	switch runtime.GOOS {
+	case "darwin":
+		return "/Library/Application Support/ClaudeCode/managed-settings.json"
+	case "windows":
+		return `C:\Program Files\ClaudeCode\managed-settings.json`
+	default:
+		return "/etc/claude-code/managed-settings.json"
+	}
+}
+
+// InstallUserHooks merges Semantica's hooks into the user's settings.json.
+func (p *Provider) InstallUserHooks(ctx context.Context) (hooks.UserHookChange, error) {
+	path, err := userSettingsPath()
+	if err != nil {
+		return hooks.UserHookChange{}, err
+	}
+	return hookconfig.Install(ctx, path, hookLayout, semanticaMarker, userHooks())
+}
+
+// UninstallUserHooks removes Semantica's hooks from the user's settings.json.
+func (p *Provider) UninstallUserHooks(ctx context.Context) (hooks.UserHookChange, error) {
+	path, err := userSettingsPath()
+	if err != nil {
+		return hooks.UserHookChange{}, err
+	}
+	return hookconfig.Uninstall(ctx, path, hookLayout, semanticaMarker)
+}
+
+// UserHookStatus reports the user-level hooks and whether settings turn
+// hooks off.
+func (p *Provider) UserHookStatus(ctx context.Context) hooks.UserHookStatus {
+	path, err := userSettingsPath()
+	if err != nil {
+		return hooks.UserHookStatus{State: hooks.UserHooksError, Detail: err.Error()}
+	}
+	state, err := hookconfig.Status(path, hookLayout, semanticaMarker, userHooks())
+	st := hooks.UserHookStatusFor(path, state, err)
+	if st.State != hooks.UserHooksInstalled {
+		return st
+	}
+	for _, f := range []string{path, managedSettingsPath()} {
+		if key := hooksTurnedOff(f); key != "" {
+			st.State = hooks.UserHooksDisabled
+			st.Detail = key + " is set in " + f
+			return st
+		}
+	}
+	return st
+}
+
+// hooksTurnedOff returns the settings key in the file at path that stops
+// Claude Code from running user hooks, or "".
+func hooksTurnedOff(path string) string {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	var s struct {
+		DisableAllHooks       bool `json:"disableAllHooks"`
+		AllowManagedHooksOnly bool `json:"allowManagedHooksOnly"`
+	}
+	if json.Unmarshal(data, &s) != nil {
+		return ""
+	}
+	switch {
+	case s.DisableAllHooks:
+		return "disableAllHooks"
+	case s.AllowManagedHooksOnly:
+		return "allowManagedHooksOnly"
+	}
+	return ""
+}
+
+// RemoveRepoHooks removes the hooks earlier versions wrote into the
+// repository's .claude/settings.local.json or .claude/settings.json.
+func (p *Provider) RemoveRepoHooks(ctx context.Context, repoRoot string) (bool, error) {
+	user, _ := userSettingsPath()
+	removed := false
 	var errs []error
 	for _, name := range []string{"settings.local.json", "settings.json"} {
-		if err := removeSemanticaHooksFromFile(ctx, filepath.Join(repoRoot, ".claude", name)); err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", name, err))
+		path := filepath.Join(repoRoot, ".claude", name)
+		if user != "" && hookconfig.SamePath(path, user) {
+			continue // a repository at the home folder
 		}
-	}
-	return errors.Join(errs...)
-}
-
-// removeSemanticaHooksFromFile removes Semantica hooks while preserving
-// unrelated settings. A missing file is not an error.
-func removeSemanticaHooksFromFile(ctx context.Context, settingsPath string) error {
-	err := platform.UpdateFileLocked(ctx, settingsPath, 0o644, func(current []byte) ([]byte, error) {
-		if current == nil {
-			return nil, nil // absent: nothing to remove
-		}
-		var raw map[string]json.RawMessage
-		if err := json.Unmarshal(current, &raw); err != nil {
-			return nil, fmt.Errorf("parse: %w", err)
-		}
-		hooksRaw, ok := raw["hooks"]
-		if !ok {
-			return nil, nil
-		}
-		var hooksMap map[string][]hookMatcher
-		if err := json.Unmarshal(hooksRaw, &hooksMap); err != nil {
-			return nil, fmt.Errorf("parse hooks: %w", err)
-		}
-
-		changed := false
-		for hookPoint, matchers := range hooksMap {
-			var kept []hookMatcher
-			for _, m := range matchers {
-				var keptHooks []hookEntry
-				for _, h := range m.Hooks {
-					if strings.Contains(h.Command, semanticaMarker) {
-						changed = true
-						continue
-					}
-					keptHooks = append(keptHooks, h)
-				}
-				if len(keptHooks) > 0 {
-					m.Hooks = keptHooks
-					kept = append(kept, m)
-				}
-			}
-			if len(kept) > 0 {
-				hooksMap[hookPoint] = kept
-			} else {
-				delete(hooksMap, hookPoint)
-			}
-		}
-		if !changed {
-			return nil, nil
-		}
-
-		hooksJSON, err := hooks.MarshalCompactJSON(hooksMap)
+		ch, err := hookconfig.Prune(ctx, path, hookLayout, semanticaMarker)
 		if err != nil {
-			return nil, fmt.Errorf("marshal hooks: %w", err)
+			errs = append(errs, err)
 		}
-		raw["hooks"] = hooksJSON
-		out, err := hooks.MarshalSettingsJSON(raw)
-		if err != nil {
-			return nil, fmt.Errorf("marshal settings: %w", err)
-		}
-		return out, nil
-	})
-	if errors.Is(err, os.ErrNotExist) {
-		return nil // .claude/ itself absent
+		removed = removed || ch.Changed
 	}
-	return err
-}
-
-func (p *Provider) AreHooksInstalled(ctx context.Context, repoRoot string) bool {
-	// Check both settings.local.json (current) and settings.json (legacy).
-	for _, name := range []string{"settings.local.json", "settings.json"} {
-		data, err := os.ReadFile(filepath.Join(repoRoot, ".claude", name))
-		if err != nil {
-			continue
-		}
-		if strings.Contains(string(data), semanticaMarker) {
-			return true
-		}
-	}
-	return false
-}
-
-func (p *Provider) HookBinary(ctx context.Context, repoRoot string) (string, error) {
-	// Check both settings.local.json (current) and settings.json (legacy).
-	for _, name := range []string{"settings.local.json", "settings.json"} {
-		data, err := os.ReadFile(filepath.Join(repoRoot, ".claude", name))
-		if err != nil {
-			continue
-		}
-
-		var raw map[string]json.RawMessage
-		if err := json.Unmarshal(data, &raw); err != nil {
-			continue
-		}
-		hooksRaw, ok := raw["hooks"]
-		if !ok {
-			continue
-		}
-		var hooksMap map[string][]hookMatcher
-		if err := json.Unmarshal(hooksRaw, &hooksMap); err != nil {
-			continue
-		}
-
-		for _, matchers := range hooksMap {
-			for _, m := range matchers {
-				for _, h := range m.Hooks {
-					if strings.Contains(h.Command, semanticaMarker) {
-						if bin := hooks.ExtractBinary(h.Command); bin != "" {
-							return bin, nil
-						}
-					}
-				}
-			}
-		}
-	}
-	return "", fmt.Errorf("no semantica hook found")
+	return removed, errors.Join(errs...)
 }
 
 // DiscoverSubagentTranscripts scans the subagents/ directory under the parent
@@ -423,20 +338,12 @@ func (p *Provider) ParseHookEvent(ctx context.Context, hookName string, stdin io
 	case "post-agent":
 		event.Type = hooks.SubagentCompleted
 		event.ToolUseID = payload.ToolUseID
-	case "pre-agent":
-		event.Type = hooks.SubagentPromptSubmitted
 	case "post-write", "post-edit", "post-bash":
 		if stateAlteringTools[payload.ToolName] {
 			event.Type = hooks.ToolStepCompleted
 		} else {
 			return nil, nil
 		}
-	case "pre-bash":
-		// Skip windows that cannot be paired by tool-use ID.
-		if payload.ToolName != "Bash" || payload.ToolUseID == "" {
-			return nil, nil
-		}
-		event.Type = hooks.ToolStepStarted
 	case "session-start":
 		event.Type = hooks.SessionOpened
 	case "session-end":

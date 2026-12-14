@@ -20,13 +20,3 @@ func readConfigTOML(data []byte) (map[string]any, error) {
 	}
 	return doc, nil
 }
-
-// writeConfigTOML returns deterministic TOML. Parsing and rewriting does not
-// preserve comments or key order.
-func writeConfigTOML(doc map[string]any) ([]byte, error) {
-	out, err := toml.Marshal(doc)
-	if err != nil {
-		return nil, fmt.Errorf("marshal codex config.toml: %w", err)
-	}
-	return out, nil
-}

@@ -235,7 +235,7 @@ func TestBuildHookEvents_SubagentPrompt(t *testing.T) {
 	bs := newFakeBlobPutter()
 
 	event := &hooks.Event{
-		Type:          hooks.SubagentPromptSubmitted,
+		Type:          hooks.SubagentCompleted,
 		SessionID:     "sess-1",
 		TurnID:        "turn-1",
 		ToolUseID:     "toolu_jkl",

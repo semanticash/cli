@@ -1,215 +1,39 @@
 package codex
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
-	"time"
 
 	"github.com/semanticash/cli/internal/hooks"
-	"github.com/semanticash/cli/internal/platform"
+	"github.com/semanticash/cli/internal/hooks/hookconfig"
 )
 
-// Codex hooks are repo-local and require user approval. Installation also
-// enables Codex's global hooks feature without modifying global hook entries.
+// semanticaMarker identifies entries managed by Semantica.
+const semanticaMarker = "semantica capture codex"
 
-const (
-	// semanticaMarker identifies entries managed by Semantica.
-	semanticaMarker = "semantica capture codex"
+// hookLayout is Codex's hooks.json layout.
+var hookLayout = hookconfig.Layout{Nested: true, CommandKey: "command", TimeoutKey: "timeout"}
 
-	// hooksFileName is shared by project and user config layers.
-	hooksFileName = "hooks.json"
-
-	// configFileName contains the global hooks feature flag.
-	configFileName = "config.toml"
-
-	// codexRepoDirName is Codex's project config directory.
-	codexRepoDirName = ".codex"
-
-	// installLockName serializes Semantica updates to global Codex config.
-	installLockName = ".semantica-install.lock"
-)
-
-// codexHookEvent describes one installed hook.
-type codexHookEvent struct {
-	pascalEvent string // event key in hooks.json (e.g. "PostToolUse")
-	captureName string // subcommand passed to `semantica capture codex ...`
-	matcher     string // optional regex; empty means "match every tool"
-}
-
-// hookEvents has stable order for deterministic output.
-var hookEvents = []codexHookEvent{
-	{"SessionStart", "session-start", ""},
-	{"UserPromptSubmit", "user-prompt-submit", ""},
-	// Bash needs a pre-execution snapshot; direct edit tools do not.
-	{"PreToolUse", "pre-tool-use", "Bash"},
-	{"PostToolUse", "post-tool-use", "apply_patch|Bash|Write|Edit"},
-	{"Stop", "stop", ""},
-}
-
-// hookFileShape preserves fields Semantica does not own while merging.
-type hookFileShape struct {
-	Hooks map[string][]matcherGroup
-	extra map[string]json.RawMessage
-}
-
-func (s *hookFileShape) UnmarshalJSON(b []byte) error {
-	raw := map[string]json.RawMessage{}
-	if err := json.Unmarshal(b, &raw); err != nil {
-		return err
-	}
-	if v, ok := raw["hooks"]; ok {
-		if err := json.Unmarshal(v, &s.Hooks); err != nil {
-			return err
+// userHooks are the hooks installed in $CODEX_HOME/hooks.json. None runs
+// before a tool.
+func userHooks() []hookconfig.Hook {
+	def := func(event, matcher, name string) hookconfig.Hook {
+		return hookconfig.Hook{
+			Event:   event,
+			Matcher: matcher,
+			Command: hooks.GuardedCommand(hooks.ManagedCommand, "capture codex "+name),
+			Timeout: hooks.UserHookTimeout,
 		}
-		delete(raw, "hooks")
 	}
-	s.extra = raw
-	return nil
-}
-
-func (s hookFileShape) MarshalJSON() ([]byte, error) {
-	out := make(map[string]json.RawMessage, len(s.extra)+1)
-	for k, v := range s.extra {
-		out[k] = v
+	return []hookconfig.Hook{
+		def("SessionStart", "", "session-start"),
+		def("UserPromptSubmit", "", "user-prompt-submit"),
+		def("PostToolUse", "apply_patch|Bash|Write|Edit", "post-tool-use"),
+		def("Stop", "", "stop"),
 	}
-	hooks := s.Hooks
-	if hooks == nil {
-		hooks = map[string][]matcherGroup{}
-	}
-	hb, err := jsonNoEscape(hooks)
-	if err != nil {
-		return nil, err
-	}
-	out["hooks"] = hb
-	return jsonNoEscape(out)
-}
-
-type matcherGroup struct {
-	// matcherRaw preserves matcher tokens from existing files.
-	Matcher    string
-	Hooks      []commandEntry
-	matcherRaw json.RawMessage
-	extra      map[string]json.RawMessage
-}
-
-func (g *matcherGroup) UnmarshalJSON(b []byte) error {
-	raw := map[string]json.RawMessage{}
-	if err := json.Unmarshal(b, &raw); err != nil {
-		return err
-	}
-	if v, ok := raw["matcher"]; ok {
-		g.matcherRaw = v
-		// Preserve values that do not decode as strings.
-		_ = json.Unmarshal(v, &g.Matcher)
-		delete(raw, "matcher")
-	}
-	if v, ok := raw["hooks"]; ok {
-		if err := json.Unmarshal(v, &g.Hooks); err != nil {
-			return err
-		}
-		delete(raw, "hooks")
-	}
-	g.extra = raw
-	return nil
-}
-
-func (g matcherGroup) MarshalJSON() ([]byte, error) {
-	out := make(map[string]json.RawMessage, len(g.extra)+2)
-	for k, v := range g.extra {
-		out[k] = v
-	}
-	switch {
-	case g.matcherRaw != nil:
-		// Preserve the original matcher token.
-		out["matcher"] = g.matcherRaw
-	case g.Matcher != "":
-		mb, err := jsonNoEscape(g.Matcher)
-		if err != nil {
-			return nil, err
-		}
-		out["matcher"] = mb
-	}
-	hb, err := jsonNoEscape(g.Hooks)
-	if err != nil {
-		return nil, err
-	}
-	out["hooks"] = hb
-	return jsonNoEscape(out)
-}
-
-type commandEntry struct {
-	Type    string
-	Command string
-	extra   map[string]json.RawMessage
-}
-
-func (c *commandEntry) UnmarshalJSON(b []byte) error {
-	raw := map[string]json.RawMessage{}
-	if err := json.Unmarshal(b, &raw); err != nil {
-		return err
-	}
-	if v, ok := raw["type"]; ok {
-		if err := json.Unmarshal(v, &c.Type); err != nil {
-			return err
-		}
-		delete(raw, "type")
-	}
-	if v, ok := raw["command"]; ok {
-		if err := json.Unmarshal(v, &c.Command); err != nil {
-			return err
-		}
-		delete(raw, "command")
-	}
-	c.extra = raw
-	return nil
-}
-
-func (c commandEntry) MarshalJSON() ([]byte, error) {
-	out := make(map[string]json.RawMessage, len(c.extra)+2)
-	for k, v := range c.extra {
-		out[k] = v
-	}
-	tb, err := jsonNoEscape(c.Type)
-	if err != nil {
-		return nil, err
-	}
-	out["type"] = tb
-	cb, err := jsonNoEscape(c.Command)
-	if err != nil {
-		return nil, err
-	}
-	out["command"] = cb
-	return jsonNoEscape(out)
-}
-
-// jsonNoEscape marshals compact JSON without escaping HTML metacharacters.
-// Nested hook marshalers use it so shell commands remain readable.
-func jsonNoEscape(v any) ([]byte, error) {
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(v); err != nil {
-		return nil, err
-	}
-	return bytes.TrimRight(buf.Bytes(), "\n"), nil
-}
-
-// marshalHooksIndent renders readable hooks.json output.
-func marshalHooksIndent(v any) ([]byte, error) {
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(v); err != nil {
-		return nil, err
-	}
-	return bytes.TrimRight(buf.Bytes(), "\n"), nil
 }
 
 // codexHomeDir returns $CODEX_HOME or ~/.codex.
@@ -224,354 +48,88 @@ func codexHomeDir() (string, error) {
 	return filepath.Join(home, ".codex"), nil
 }
 
-// codexRepoDir returns <repoRoot>/.codex.
-func codexRepoDir(repoRoot string) (string, error) {
-	if repoRoot == "" {
-		return "", errors.New("codex hooks require a repository path")
+func userHooksPath() (string, error) {
+	home, err := codexHomeDir()
+	if err != nil {
+		return "", err
 	}
-	return filepath.Join(repoRoot, codexRepoDirName), nil
+	return filepath.Join(home, "hooks.json"), nil
 }
 
-// InstallHooks merges repo-local hooks and enables Codex's global hook gate.
-// Existing hooks are preserved. If repository publication fails after the
-// gate changes, the installer attempts to restore the prior global config.
-func (p *Provider) InstallHooks(ctx context.Context, repoRoot string, binaryPath string) (int, error) {
-	bin := binaryPath
-	if bin == "" {
-		bin = "semantica"
-	}
-
-	repoDir, err := codexRepoDir(repoRoot)
+// InstallUserHooks merges Semantica's hooks into $CODEX_HOME/hooks.json.
+// Codex asks the user to trust each new or changed hook in /hooks.
+func (p *Provider) InstallUserHooks(ctx context.Context) (hooks.UserHookChange, error) {
+	path, err := userHooksPath()
 	if err != nil {
-		return 0, err
+		return hooks.UserHookChange{}, err
 	}
-	repoHooksPath := filepath.Join(repoDir, hooksFileName)
-
-	commands := commandsForBinary(bin)
-
-	// Serialize the repository merge and publish. Acquire the global lock second.
-	err = platform.WithFileLock(ctx, repoHooksPath, func() error {
-		merged, err := mergeHooksFile(repoHooksPath, commands)
-		if err != nil {
-			return err
-		}
-
-		home, err := codexHomeDir()
-		if err != nil {
-			return err
-		}
-		if err := os.MkdirAll(home, 0o755); err != nil {
-			return fmt.Errorf("create %s: %w", home, err)
-		}
-		unlock, err := lockCodexConfig(ctx, home)
-		if err != nil {
-			return err
-		}
-		defer unlock()
-
-		// Keep the prior global config for compensating rollback.
-		globalConfigPath := filepath.Join(home, configFileName)
-		priorGlobal, priorGlobalErr := os.ReadFile(globalConfigPath)
-		if priorGlobalErr != nil && !errors.Is(priorGlobalErr, os.ErrNotExist) {
-			return fmt.Errorf("read %s: %w", globalConfigPath, priorGlobalErr)
-		}
-		priorMode := os.FileMode(0o600)
-		if priorGlobalErr == nil {
-			fi, statErr := os.Stat(globalConfigPath)
-			if statErr != nil {
-				return fmt.Errorf("stat %s: %w", globalConfigPath, statErr)
-			}
-			priorMode = fi.Mode().Perm()
-		}
-
-		changed, written, err := ensureGlobalHooksFeature(home)
-		if err != nil {
-			return err
-		}
-
-		// Publish repository hooks after the global gate is durable.
-		if err := publishRepoHooks(repoDir, repoHooksPath, merged); err != nil {
-			var rbErr error
-			if changed {
-				rbErr = restoreGlobalConfig(globalConfigPath, priorGlobal, priorGlobalErr, written, priorMode)
-			}
-			return errors.Join(err, rbErr)
-		}
-		return nil
-	})
-	if err != nil {
-		return 0, err
-	}
-	return len(hookEvents), nil
+	return hookconfig.Install(ctx, path, hookLayout, semanticaMarker, userHooks())
 }
 
-// publishRepoHooks is a test seam for publication failures.
-var publishRepoHooks = func(repoDir, repoHooksPath string, merged hookFileShape) error {
-	if err := os.MkdirAll(repoDir, 0o755); err != nil {
-		return fmt.Errorf("create %s: %w", repoDir, err)
-	}
-	out, err := marshalHooksIndent(merged)
+// UninstallUserHooks removes Semantica's hooks from $CODEX_HOME/hooks.json.
+func (p *Provider) UninstallUserHooks(ctx context.Context) (hooks.UserHookChange, error) {
+	path, err := userHooksPath()
 	if err != nil {
-		return fmt.Errorf("marshal hooks.json: %w", err)
+		return hooks.UserHookChange{}, err
 	}
-	return writeFileAtomic(repoHooksPath, append(out, '\n'), 0o644)
+	return hookconfig.Uninstall(ctx, path, hookLayout, semanticaMarker)
 }
 
-// codexLockPollInterval bounds lock cancellation latency.
-const codexLockPollInterval = 25 * time.Millisecond
+// approveDetail is the step Codex needs after install.
+const approveDetail = "approve the hooks with /hooks in Codex"
 
-// lockCodexConfig acquires the global config lock while honoring ctx.
-func lockCodexConfig(ctx context.Context, home string) (func(), error) {
-	f, err := os.OpenFile(filepath.Join(home, installLockName), os.O_RDWR|os.O_CREATE, 0o644)
+// UserHookStatus reports the user-level hooks and whether config.toml turns
+// hooks off.
+func (p *Provider) UserHookStatus(ctx context.Context) hooks.UserHookStatus {
+	path, err := userHooksPath()
 	if err != nil {
-		return nil, fmt.Errorf("open codex install lock: %w", err)
+		return hooks.UserHookStatus{State: hooks.UserHooksError, Detail: err.Error()}
 	}
-	for {
-		if err := ctx.Err(); err != nil {
-			_ = f.Close()
-			return nil, err
-		}
-		ok, err := platform.TryLockFile(f)
-		if err != nil {
-			_ = f.Close()
-			return nil, fmt.Errorf("lock codex config: %w", err)
-		}
-		if ok {
-			break
-		}
-		select {
-		case <-ctx.Done():
-			_ = f.Close()
-			return nil, ctx.Err()
-		case <-time.After(codexLockPollInterval):
-		}
+	state, err := hookconfig.Status(path, hookLayout, semanticaMarker, userHooks())
+	st := hooks.UserHookStatusFor(path, state, err)
+	if st.State != hooks.UserHooksInstalled {
+		return st
 	}
-	// Catch cancellation that races with lock acquisition.
-	if err := ctx.Err(); err != nil {
-		_ = platform.UnlockFile(f)
-		_ = f.Close()
-		return nil, err
+	configPath := filepath.Join(filepath.Dir(path), "config.toml")
+	if hooksTurnedOff(configPath) {
+		st.State = hooks.UserHooksDisabled
+		st.Detail = "[features] hooks = false in " + configPath
+		return st
 	}
-	return func() {
-		_ = platform.UnlockFile(f)
-		_ = f.Close()
-	}, nil
+	st.Detail = approveDetail
+	return st
 }
 
-// ensureGlobalHooksFeature enables [features] hooks while the config is locked.
-// It returns the persisted bytes when the file changes.
-func ensureGlobalHooksFeature(home string) (changed bool, written []byte, err error) {
-	path := filepath.Join(home, configFileName)
+// hooksTurnedOff reports whether config.toml sets [features] hooks, or its
+// older name codex_hooks, to false.
+func hooksTurnedOff(path string) bool {
 	data, err := os.ReadFile(path)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return false, nil, fmt.Errorf("read %s: %w", path, err)
+	if err != nil {
+		return false
 	}
 	doc, err := readConfigTOML(data)
 	if err != nil {
-		return false, nil, err
+		return false
 	}
 	features, _ := doc["features"].(map[string]any)
-	if features == nil {
-		features = make(map[string]any)
-		doc["features"] = features
-	}
-	if v, ok := features["hooks"].(bool); ok && v {
-		return false, nil, nil
-	}
-	features["hooks"] = true
-	out, err := writeConfigTOML(doc)
-	if err != nil {
-		return false, nil, err
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return false, nil, fmt.Errorf("create %s: %w", filepath.Dir(path), err)
-	}
-	if err := writeFileAtomic(path, out, 0o600); err != nil {
-		return false, nil, err
-	}
-	return true, out, nil
-}
-
-// restoreGlobalConfig rolls back only when the file still matches expected.
-// Writers that ignore the config lock may race this check.
-func restoreGlobalConfig(path string, prior []byte, priorErr error, expected []byte, priorMode os.FileMode) error {
-	current, err := os.ReadFile(path)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("read %s for rollback: %w", path, err)
-	}
-	if !bytes.Equal(current, expected) {
-		return nil
-	}
-	if errors.Is(priorErr, os.ErrNotExist) {
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("rollback remove %s: %w", path, err)
-		}
-		return nil
-	}
-	if err := writeFileAtomic(path, prior, priorMode); err != nil {
-		return fmt.Errorf("rollback restore %s: %w", path, err)
-	}
-	return nil
-}
-
-// UninstallHooks removes Semantica entries from the project hook file.
-// Global hooks, the feature flag, trust state, and unrelated entries remain.
-func (p *Provider) UninstallHooks(ctx context.Context, repoRoot string) error {
-	repoDir, err := codexRepoDir(repoRoot)
-	if err != nil {
-		return err
-	}
-	repoHooksPath := filepath.Join(repoDir, hooksFileName)
-	// Use the same lock as installation.
-	err = platform.WithFileLock(ctx, repoHooksPath, func() error {
-		return pruneHooksFile(repoHooksPath)
-	})
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	return nil
-}
-
-// AreHooksInstalled reports whether the project file contains Semantica hooks.
-func (p *Provider) AreHooksInstalled(ctx context.Context, repoRoot string) bool {
-	repoDir, err := codexRepoDir(repoRoot)
-	if err != nil {
-		return false
-	}
-	data, err := os.ReadFile(filepath.Join(repoDir, hooksFileName))
-	if err != nil {
-		return false
-	}
-	var shape hookFileShape
-	if err := json.Unmarshal(data, &shape); err != nil {
-		return false
-	}
-	for _, groups := range shape.Hooks {
-		for _, g := range groups {
-			for _, h := range g.Hooks {
-				if strings.Contains(h.Command, semanticaMarker) {
-					return true
-				}
-			}
+	for _, key := range []string{"hooks", "codex_hooks"} {
+		if v, ok := features[key].(bool); ok && !v {
+			return true
 		}
 	}
 	return false
 }
 
-// HookBinary returns the binary used by an installed Semantica hook.
-func (p *Provider) HookBinary(ctx context.Context, repoRoot string) (string, error) {
-	repoDir, err := codexRepoDir(repoRoot)
-	if err != nil {
-		return "", err
+// RemoveRepoHooks removes the hooks earlier versions wrote into the
+// repository's .codex/hooks.json.
+func (p *Provider) RemoveRepoHooks(ctx context.Context, repoRoot string) (bool, error) {
+	if repoRoot == "" {
+		return false, errors.New("codex hooks require a repository path")
 	}
-	data, err := os.ReadFile(filepath.Join(repoDir, hooksFileName))
-	if err != nil {
-		return "", err
+	path := filepath.Join(repoRoot, ".codex", "hooks.json")
+	if user, err := userHooksPath(); err == nil && hookconfig.SamePath(path, user) {
+		return false, nil // a repository at the home folder
 	}
-	var shape hookFileShape
-	if err := json.Unmarshal(data, &shape); err != nil {
-		return "", fmt.Errorf("parse %s: %w", hooksFileName, err)
-	}
-	for _, groups := range shape.Hooks {
-		for _, g := range groups {
-			for _, h := range g.Hooks {
-				if strings.Contains(h.Command, semanticaMarker) {
-					return hooks.ExtractBinary(h.Command), nil
-				}
-			}
-		}
-	}
-	return "", fmt.Errorf("no semantica hook found in %s", hooksFileName)
-}
-
-// commandsForBinary returns commands in hookEvents order.
-func commandsForBinary(bin string) []string {
-	out := make([]string, len(hookEvents))
-	for i, ev := range hookEvents {
-		out[i] = hooks.GuardedCommand(bin, "capture codex "+ev.captureName)
-	}
-	return out
-}
-
-// mergeHooksFile replaces Semantica entries and preserves all others.
-func mergeHooksFile(hooksPath string, commands []string) (hookFileShape, error) {
-	shape := hookFileShape{Hooks: make(map[string][]matcherGroup)}
-	if data, err := os.ReadFile(hooksPath); err == nil {
-		if err := json.Unmarshal(data, &shape); err != nil {
-			return shape, fmt.Errorf("parse %s: %w", hooksPath, err)
-		}
-		if shape.Hooks == nil {
-			shape.Hooks = make(map[string][]matcherGroup)
-		}
-		stripSemanticaEntries(&shape)
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return shape, fmt.Errorf("read %s: %w", hooksPath, err)
-	}
-
-	for i, ev := range hookEvents {
-		shape.Hooks[ev.pascalEvent] = append(shape.Hooks[ev.pascalEvent], matcherGroup{
-			Matcher: ev.matcher,
-			Hooks: []commandEntry{{
-				Type:    "command",
-				Command: commands[i],
-			}},
-		})
-	}
-	return shape, nil
-}
-
-// pruneHooksFile removes Semantica entries and deletes an empty file.
-func pruneHooksFile(hooksPath string) error {
-	data, err := os.ReadFile(hooksPath)
-	if err != nil {
-		return err
-	}
-	var shape hookFileShape
-	if err := json.Unmarshal(data, &shape); err != nil {
-		return fmt.Errorf("parse %s: %w", hooksPath, err)
-	}
-	if shape.Hooks == nil {
-		return nil
-	}
-	stripSemanticaEntries(&shape)
-
-	if len(shape.Hooks) == 0 {
-		return os.Remove(hooksPath)
-	}
-	out, err := marshalHooksIndent(shape)
-	if err != nil {
-		return fmt.Errorf("marshal hooks.json: %w", err)
-	}
-	return writeFileAtomic(hooksPath, append(out, '\n'), 0o644)
-}
-
-// stripSemanticaEntries removes owned commands and empty containers.
-func stripSemanticaEntries(shape *hookFileShape) {
-	for event, groups := range shape.Hooks {
-		kept := groups[:0]
-		for _, g := range groups {
-			keptHooks := g.Hooks[:0]
-			for _, h := range g.Hooks {
-				if strings.Contains(h.Command, semanticaMarker) {
-					continue
-				}
-				keptHooks = append(keptHooks, h)
-			}
-			if len(keptHooks) == 0 {
-				continue
-			}
-			g.Hooks = keptHooks
-			kept = append(kept, g)
-		}
-		if len(kept) == 0 {
-			delete(shape.Hooks, event)
-			continue
-		}
-		shape.Hooks[event] = kept
-	}
-}
-
-// writeFileAtomic delegates to the shared atomic writer.
-func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
-	return platform.WriteFileAtomic(path, data, mode)
+	ch, err := hookconfig.Prune(ctx, path, hookLayout, semanticaMarker)
+	return ch.Changed, err
 }

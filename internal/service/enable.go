@@ -395,13 +395,10 @@ func AgentConfigRoot(repo *git.Repo) string {
 	return repo.Root()
 }
 
-// ProviderGitignorePaths maps hook provider names to repo-local config files
-// that are excluded from git when created by Semantica.
+// ProviderGitignorePaths maps providers with per-repository hooks to the
+// config files that are excluded from git when created by Semantica.
 var ProviderGitignorePaths = map[string]string{
-	"claude-code": ".claude/settings.local.json",
-	"codex":       ".codex/hooks.json",
-	"cursor":      ".cursor/hooks.json",
-	"copilot":     ".github/hooks/semantica.json",
+	"cursor": ".cursor/hooks.json",
 }
 
 // SnapshotProviderConfigs returns provider config files that already exist.
@@ -477,22 +474,31 @@ func validateProviderNames(registry *hooks.Registry, selectedNames []string) err
 	if len(selectedNames) == 0 {
 		return nil
 	}
-	registered := registry.List()
-	byName := make(map[string]struct{}, len(registered))
-	for _, p := range registered {
+	repoLevel := repoHookProviders(registry)
+	byName := make(map[string]struct{}, len(repoLevel))
+	for _, p := range repoLevel {
 		byName[p.Name()] = struct{}{}
 	}
-	var unknown []string
+	var unknown, userLevel []string
 	for _, n := range selectedNames {
-		if _, ok := byName[n]; !ok {
-			unknown = append(unknown, n)
+		if _, ok := byName[n]; ok {
+			continue
 		}
+		if p := registry.Get(n); p != nil {
+			userLevel = append(userLevel, n)
+			continue
+		}
+		unknown = append(unknown, n)
 	}
 	if len(unknown) == 0 {
+		if len(userLevel) > 0 {
+			return fmt.Errorf("%s hooks are set up once per machine by `semantica install`, not per repository",
+				strings.Join(userLevel, ", "))
+		}
 		return nil
 	}
-	valid := make([]string, 0, len(registered))
-	for _, p := range registered {
+	valid := make([]string, 0, len(repoLevel))
+	for _, p := range repoLevel {
 		valid = append(valid, p.Name())
 	}
 	sort.Strings(valid)
@@ -500,8 +506,20 @@ func validateProviderNames(registry *hooks.Registry, selectedNames []string) err
 		strings.Join(unknown, ", "), strings.Join(valid, ", "))
 }
 
-// installProviderHooks installs capture hooks into each selected provider's
-// repo-local config and returns the providers that succeeded. Callers
+// repoHookProviders returns the providers whose hooks live in each repository.
+func repoHookProviders(registry *hooks.Registry) []hooks.HookProvider {
+	var out []hooks.HookProvider
+	for _, p := range registry.List() {
+		if _, ok := p.(hooks.RepoHookInstaller); ok {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// installProviderHooks installs capture hooks into the repo-local config of
+// each selected provider with per-repository hooks and returns the providers
+// that succeeded. Callers
 // should run validateProviderNames first if --providers is user-supplied;
 // this function calls it again defensively so direct uses cannot drift.
 func installProviderHooks(ctx context.Context, registry *hooks.Registry, repoRoot string, selectedNames []string) ([]string, error) {
@@ -515,7 +533,7 @@ func installProviderHooks(ctx context.Context, registry *hooks.Registry, repoRoo
 	// Use the shared bare command so provider hooks survive install-path changes.
 	binPath := hooks.ManagedCommand
 
-	registered := registry.List()
+	registered := repoHookProviders(registry)
 
 	var toInstall []hooks.HookProvider
 	if len(selectedNames) > 0 {
@@ -533,7 +551,7 @@ func installProviderHooks(ctx context.Context, registry *hooks.Registry, repoRoo
 	var installed []string
 	var lastErr error
 	for _, p := range toInstall {
-		if _, err := p.InstallHooks(ctx, repoRoot, binPath); err != nil {
+		if _, err := p.(hooks.RepoHookInstaller).InstallHooks(ctx, repoRoot, binPath); err != nil {
 			fmt.Fprintf(os.Stderr, "semantica: warning: install %s hooks: %v\n", p.Name(), err)
 			lastErr = err
 			continue

@@ -65,7 +65,11 @@ func TestCursorLifecycle_ResponseCapturedAndResolvableInRepoCAS(t *testing.T) {
 	}
 
 	// Use an empty transcript so replay succeeds without additional events.
-	transcript := filepath.Join(home, "transcript.jsonl")
+	t.Setenv("HOME", home)
+	transcript := filepath.Join(home, ".cursor", "transcript.jsonl")
+	if err := os.MkdirAll(filepath.Dir(transcript), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(transcript, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}

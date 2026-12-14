@@ -105,14 +105,6 @@ func NewEnableCmd(rootOpts *RootOptions) *cobra.Command {
 				return enc.Encode(res)
 			}
 
-			// Codex requires explicit trust for project hooks.
-			for _, name := range res.Providers {
-				if name == "codex" {
-					fmt.Fprintln(os.Stderr, "Codex hooks installed in .codex/hooks.json. Trust them for this repo or capture stays inactive: run `/hooks` in the Codex CLI, or use Settings > Hooks in the Codex desktop app.")
-					break
-				}
-			}
-
 			if isTerminalWriter(out) {
 				_, _ = lipgloss.Fprintln(out, renderEnableCard(res))
 				return nil
@@ -126,16 +118,17 @@ func NewEnableCmd(rootOpts *RootOptions) *cobra.Command {
 
 	cmd.Flags().BoolVar(&force, "force", false, "Reinitialize Semantica state if already enabled")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Output as JSON")
-	cmd.Flags().StringSliceVar(&providerArgs, "providers", nil, "Agents to install hooks for (e.g. claude-code,cursor)")
+	cmd.Flags().StringSliceVar(&providerArgs, "providers", nil, "Agents to install per-repository hooks for (cursor); other agents are set up by `semantica install`")
 
 	return cmd
 }
 
-// resolveProviders determines which provider hooks to install.
+// resolveProviders determines which per-repository provider hooks to
+// install. Other agents' hooks are set up once by `semantica install`.
 //
 // If explicit names are given via --providers, those are returned as-is.
 // Otherwise, detection runs:
-//   - 0 detected  -> warn, return nil (enable proceeds without provider hooks)
+//   - 0 detected  -> return nil (enable proceeds without provider hooks)
 //   - 1 detected  -> auto-select silently
 //   - 2+ detected -> interactive multi-select (falls back to all if not a TTY)
 func resolveProviders(explicit []string) ([]string, error) {
@@ -143,13 +136,15 @@ func resolveProviders(explicit []string) ([]string, error) {
 		return explicit, nil
 	}
 
-	available := providers.NewHookRegistry().ListAvailable()
+	var available []hooks.HookProvider
+	for _, p := range providers.NewHookRegistry().ListAvailable() {
+		if _, ok := p.(hooks.RepoHookInstaller); ok {
+			available = append(available, p)
+		}
+	}
 
 	switch len(available) {
 	case 0:
-		fmt.Fprintln(os.Stderr, "No supported AI coding agents detected on this machine.")
-		fmt.Fprintln(os.Stderr, "Semantica will be enabled without provider hooks.")
-		fmt.Fprintln(os.Stderr, "Run `semantica enable --providers <name>` later to add them.")
 		return []string{}, nil
 
 	case 1:

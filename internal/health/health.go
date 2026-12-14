@@ -121,7 +121,6 @@ func Run(ctx context.Context, opts Options) (Report, error) {
 	checks = append(checks, checkState(ctx, opts)...)
 	checks = append(checks, checkRecentEvents(ctx, opts)...)
 	checks = append(checks, checkManifests(ctx, opts)...)
-	checks = append(checks, checkProviderFootguns(ctx, opts)...)
 	checks = append(checks, checkStaleBrokerEntries(ctx)...)
 	checks = append(checks, checkHookErrors(ctx)...)
 	checks = append(checks, checkWorkerLock(ctx, opts)...)
@@ -384,8 +383,53 @@ func checkLauncher(ctx context.Context) []Check {
 
 // --- Hook checks ------------------------------------------------------------
 
-func checkHooks(ctx context.Context, opts Options, pathBins []string) []Check {
+// checkAgentHooks reports each agent's user-level hooks.
+func checkAgentHooks(ctx context.Context, opts Options, pathBins []string) []Check {
+	if opts.Registry == nil {
+		return nil
+	}
 	var checks []Check
+	for _, a := range service.AgentHookStatuses(ctx, opts.Registry) {
+		st := a.Status
+		if !a.Found && st.State == hooks.UserHooksMissing {
+			continue
+		}
+		c := Check{Category: "hooks", ID: "agent:" + a.Name}
+		where := ""
+		if st.Path != "" {
+			where = " in " + st.Path
+		}
+		switch st.State {
+		case hooks.UserHooksInstalled:
+			c.Status, c.Message = StatusOK, a.DisplayName+": hooks installed"+where
+			if st.Detail != "" {
+				c.Message += "; " + st.Detail
+			}
+			if len(pathBins) > 1 {
+				c.Status = StatusWarn
+				c.Message = a.DisplayName + ": hooks call `semantica` from PATH, which has multiple `semantica` binaries"
+				c.Remediation = "remove stale binaries (see binary/path_uniqueness check above)"
+			}
+		case hooks.UserHooksMissing:
+			c.Status, c.Message = StatusWarn, a.DisplayName+": hooks not installed"+where
+			c.Remediation = "run `semantica install`"
+		case hooks.UserHooksOutdated:
+			c.Status, c.Message = StatusWarn, a.DisplayName+": hooks out of date"+where
+			c.Remediation = "run `semantica install`"
+		case hooks.UserHooksDisabled:
+			c.Status, c.Message = StatusWarn, a.DisplayName+": hooks installed but turned off: "+st.Detail
+			c.Remediation = "turn hooks back on in " + a.DisplayName + "'s settings"
+		default:
+			c.Status, c.Message = StatusWarn, a.DisplayName+": cannot read hook config: "+st.Detail
+			c.Remediation = "fix the file, then run `semantica install`"
+		}
+		checks = append(checks, c)
+	}
+	return checks
+}
+
+func checkHooks(ctx context.Context, opts Options, pathBins []string) []Check {
+	checks := checkAgentHooks(ctx, opts, pathBins)
 
 	repo := opts.RepoPath
 	if repo == "" {
@@ -393,16 +437,18 @@ func checkHooks(ctx context.Context, opts Options, pathBins []string) []Check {
 			Category: "hooks",
 			ID:       "scope",
 			Status:   StatusOK,
-			Message:  "no repo path supplied; hook checks skipped",
+			Message:  "no repo path supplied; repository hook checks skipped",
 		})
 		return checks
 	}
 
+	repoChecks := len(checks)
 	for _, p := range listRegistryProviders(opts) {
-		if !p.AreHooksInstalled(ctx, repo) {
+		rp, ok := p.(hooks.RepoHookInstaller)
+		if !ok || !rp.AreHooksInstalled(ctx, repo) {
 			continue
 		}
-		bin, err := p.HookBinary(ctx, repo)
+		bin, err := rp.HookBinary(ctx, repo)
 		switch {
 		case err != nil:
 			checks = append(checks, Check{
@@ -463,12 +509,12 @@ func checkHooks(ctx context.Context, opts Options, pathBins []string) []Check {
 		}
 	}
 
-	if len(checks) == 0 {
+	if len(checks) == repoChecks && len(repoHookNames(opts)) > 0 {
 		checks = append(checks, Check{
 			Category: "hooks",
 			ID:       "providers",
 			Status:   StatusOK,
-			Message:  "no provider hooks installed in this repo",
+			Message:  "no per-repository agent hooks installed in this repo (" + strings.Join(repoHookNames(opts), ", ") + ")",
 		})
 	}
 
@@ -715,4 +761,27 @@ func listRegistryProviders(opts Options) []hooks.HookProvider {
 		return nil
 	}
 	return opts.Registry.List()
+}
+
+// repoHookNames lists providers whose hooks live in each repository.
+func repoHookNames(opts Options) []string {
+	var names []string
+	for _, p := range listRegistryProviders(opts) {
+		if _, ok := p.(hooks.RepoHookInstaller); ok {
+			names = append(names, p.Name())
+		}
+	}
+	return names
+}
+
+// providerHooksInstalled reports whether p's hooks are in place for the
+// repository at repoPath: user-level hooks, or hooks in the repository.
+func providerHooksInstalled(ctx context.Context, p hooks.HookProvider, repoPath string) bool {
+	if u, ok := p.(hooks.UserHookInstaller); ok {
+		return u.UserHookStatus(ctx).State == hooks.UserHooksInstalled
+	}
+	if r, ok := p.(hooks.RepoHookInstaller); ok {
+		return r.AreHooksInstalled(ctx, repoPath)
+	}
+	return false
 }

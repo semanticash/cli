@@ -7,6 +7,7 @@ import (
 
 	"github.com/semanticash/cli/internal/broker"
 	"github.com/semanticash/cli/internal/git"
+	"github.com/semanticash/cli/internal/hooks"
 )
 
 // InstallResult reports what `semantica install` set up.
@@ -83,6 +84,127 @@ func UninstallGitHooks(ctx context.Context) (*UninstallResult, error) {
 		}
 	}
 	return res, nil
+}
+
+// AgentHookResult reports one agent's user-level hooks after install or
+// uninstall.
+type AgentHookResult struct {
+	Name        string               `json:"name"`
+	DisplayName string               `json:"display_name"`
+	Found       bool                 `json:"found,omitempty"`
+	Change      hooks.UserHookChange `json:"change"`
+	Status      hooks.UserHookStatus `json:"status"`
+	Error       string               `json:"error,omitempty"`
+}
+
+// AgentInstallResult reports what `semantica install` did to agent hooks.
+type AgentInstallResult struct {
+	Agents []AgentHookResult `json:"agents"`
+	// NotFound lists agents that are not installed on this machine.
+	NotFound []string `json:"not_found,omitempty"`
+	// RepoHooksRemoved lists repositories whose own agent hooks were
+	// removed because the user-level ones replace them.
+	RepoHooksRemoved []string `json:"repo_hooks_removed,omitempty"`
+}
+
+// Failed reports whether any agent could not be set up.
+func (r *AgentInstallResult) Failed() bool {
+	for _, a := range r.Agents {
+		if a.Error != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// userHookProviders returns the providers whose hooks live in the user's
+// own agent config.
+func userHookProviders(registry *hooks.Registry) []hooks.HookProvider {
+	var out []hooks.HookProvider
+	for _, p := range registry.List() {
+		if _, ok := p.(hooks.UserHookInstaller); ok {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// InstallAgentHooks writes Semantica's hooks into the user-level config of
+// every agent found on this machine, then removes the hooks Semantica added
+// to listed repositories for those agents: agents run every hook source, so
+// both would capture each event.
+func InstallAgentHooks(ctx context.Context, registry *hooks.Registry) *AgentInstallResult {
+	res := &AgentInstallResult{}
+	// Repository hooks go unless the user-level install failed.
+	var cleanup []hooks.UserHookInstaller
+	for _, p := range userHookProviders(registry) {
+		u := p.(hooks.UserHookInstaller)
+		if !p.IsAvailable() {
+			res.NotFound = append(res.NotFound, p.DisplayName())
+			cleanup = append(cleanup, u)
+			continue
+		}
+		r := AgentHookResult{Name: p.Name(), DisplayName: p.DisplayName(), Found: true}
+		ch, err := u.InstallUserHooks(ctx)
+		r.Change = ch
+		if err != nil {
+			r.Error = err.Error()
+		} else {
+			cleanup = append(cleanup, u)
+		}
+		r.Status = u.UserHookStatus(ctx)
+		res.Agents = append(res.Agents, r)
+	}
+	for _, repo := range registeredRepos(ctx) {
+		root := repo.Path
+		if gr, err := git.OpenRepo(repo.Path); err == nil {
+			root = AgentConfigRoot(gr)
+		}
+		removed := false
+		for _, u := range cleanup {
+			ok, err := u.RemoveRepoHooks(ctx, root)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "semantica: warning: remove agent hooks in %s: %v\n", root, err)
+			}
+			removed = removed || ok
+		}
+		if removed {
+			res.RepoHooksRemoved = append(res.RepoHooksRemoved, root)
+		}
+	}
+	return res
+}
+
+// UninstallAgentHooks removes Semantica's hooks from every agent's
+// user-level config.
+func UninstallAgentHooks(ctx context.Context, registry *hooks.Registry) *AgentInstallResult {
+	res := &AgentInstallResult{}
+	for _, p := range userHookProviders(registry) {
+		u := p.(hooks.UserHookInstaller)
+		r := AgentHookResult{Name: p.Name(), DisplayName: p.DisplayName()}
+		ch, err := u.UninstallUserHooks(ctx)
+		r.Change = ch
+		if err != nil {
+			r.Error = err.Error()
+		}
+		r.Status = u.UserHookStatus(ctx)
+		res.Agents = append(res.Agents, r)
+	}
+	return res
+}
+
+// AgentHookStatuses reports each user-level agent's hooks.
+func AgentHookStatuses(ctx context.Context, registry *hooks.Registry) []AgentHookResult {
+	var out []AgentHookResult
+	for _, p := range userHookProviders(registry) {
+		out = append(out, AgentHookResult{
+			Name:        p.Name(),
+			DisplayName: p.DisplayName(),
+			Found:       p.IsAvailable(),
+			Status:      p.(hooks.UserHookInstaller).UserHookStatus(ctx),
+		})
+	}
+	return out
 }
 
 // registeredRepos lists every repository in the broker registry, enabled or

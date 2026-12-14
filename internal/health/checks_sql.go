@@ -202,7 +202,7 @@ func silentDropChecks(ctx context.Context, opts Options, eventsByProvider map[st
 	var checks []Check
 	for _, p := range listRegistryProviders(opts) {
 		name := p.Name()
-		if !p.AreHooksInstalled(ctx, opts.RepoPath) {
+		if !providerHooksInstalled(ctx, p, opts.RepoPath) {
 			continue
 		}
 		if !stateActiveByProvider[name] {

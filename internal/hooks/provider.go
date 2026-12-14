@@ -6,6 +6,7 @@ import (
 
 	"github.com/semanticash/cli/internal/agents/api"
 	"github.com/semanticash/cli/internal/broker"
+	"github.com/semanticash/cli/internal/hooks/hookconfig"
 )
 
 // HookProvider is implemented by each agent provider for hook-based capture.
@@ -20,26 +21,6 @@ type HookProvider interface {
 	// machine, either via an executable or provider-specific local state.
 	IsAvailable() bool
 
-	// InstallHooks writes hook configuration to the provider's config file
-	// (e.g., <repoRoot>/.claude/settings.local.json). Returns the number
-	// of hooks installed.
-	InstallHooks(ctx context.Context, repoRoot string, binaryPath string) (int, error)
-
-	// UninstallHooks removes Semantica hooks from the provider's repo-local
-	// config file.
-	UninstallHooks(ctx context.Context, repoRoot string) error
-
-	// AreHooksInstalled checks if Semantica hooks are configured in the
-	// given repo.
-	AreHooksInstalled(ctx context.Context, repoRoot string) bool
-
-	// HookBinary returns the executable name or path configured in the
-	// provider's hook settings for the given repo.
-	// Returns only the binary token, not the full command line with arguments.
-	// Used by health checks to verify the binary is actually reachable via
-	// exec.LookPath.
-	HookBinary(ctx context.Context, repoRoot string) (string, error)
-
 	// ParseHookEvent parses stdin JSON into a normalized Event.
 	ParseHookEvent(ctx context.Context, hookName string, stdin io.Reader) (*Event, error)
 
@@ -52,6 +33,58 @@ type HookProvider interface {
 	// returns parsed RawEvents. This is the enrichment step - extracting
 	// file paths, token usage, tool calls from the provider's format.
 	ReadFromOffset(ctx context.Context, transcriptRef string, offset int, bs api.BlobPutter) ([]broker.RawEvent, int, error)
+}
+
+// UserHookState is how an agent's user-level config stands for Semantica.
+type UserHookState string
+
+const (
+	UserHooksInstalled UserHookState = "installed"
+	UserHooksMissing   UserHookState = "missing"
+	UserHooksOutdated  UserHookState = "outdated"
+	// UserHooksDisabled means the agent's own settings turn hooks off.
+	UserHooksDisabled UserHookState = "disabled"
+	UserHooksError    UserHookState = "error"
+)
+
+// UserHookStatus describes an agent's user-level hooks.
+type UserHookStatus struct {
+	State UserHookState `json:"state"`
+	// Path is the config file Semantica writes.
+	Path string `json:"path"`
+	// Detail explains a disabled or error state, or what the user must do.
+	Detail string `json:"detail,omitempty"`
+}
+
+// UserHookChange reports what an install or uninstall did to one file.
+type UserHookChange = hookconfig.Change
+
+// UserHookInstaller is implemented by agents whose hooks live in the user's
+// own config, so they fire in every session on the machine.
+type UserHookInstaller interface {
+	// InstallUserHooks merges Semantica's hooks into the user config.
+	InstallUserHooks(ctx context.Context) (UserHookChange, error)
+	// UninstallUserHooks removes exactly the hooks InstallUserHooks adds.
+	UninstallUserHooks(ctx context.Context) (UserHookChange, error)
+	// UserHookStatus reports whether the hooks are installed and enabled.
+	UserHookStatus(ctx context.Context) UserHookStatus
+	// RemoveRepoHooks removes hooks Semantica added to a repository's own
+	// agent config, reporting whether anything was removed.
+	RemoveRepoHooks(ctx context.Context, repoRoot string) (bool, error)
+}
+
+// RepoHookInstaller is implemented by agents whose hooks live in each
+// repository's own agent config.
+type RepoHookInstaller interface {
+	// InstallHooks writes hook configuration into repoRoot. Returns the
+	// number of hooks installed.
+	InstallHooks(ctx context.Context, repoRoot string, binaryPath string) (int, error)
+	// UninstallHooks removes Semantica hooks from repoRoot.
+	UninstallHooks(ctx context.Context, repoRoot string) error
+	// AreHooksInstalled reports whether Semantica hooks are configured in repoRoot.
+	AreHooksInstalled(ctx context.Context, repoRoot string) bool
+	// HookBinary returns the executable token configured in repoRoot's hooks.
+	HookBinary(ctx context.Context, repoRoot string) (string, error)
 }
 
 // DiscoveryContext carries lifecycle-known facts about the parent turn for
@@ -119,38 +152,4 @@ type DirectHookEmitter interface {
 	// blobs via bs and returns fully populated RawEvents ready for routing and
 	// writing.
 	BuildHookEvents(ctx context.Context, event *Event, bs api.BlobPutter) ([]broker.RawEvent, error)
-}
-
-// CwdGatedProvider is an optional interface for providers whose hook
-// configuration may fire on sessions outside the user's registered repos.
-// When implemented, the capture entrypoint inspects the raw stdin payload
-// before parsing or dispatching and exits cleanly when the session's cwd
-// does not resolve to an enabled repo - no transcript reading, no broker
-// writes, no error logging.
-//
-// Providers that prefer the default behavior (any registered repo gates
-// capture, regardless of the session's cwd) simply do not implement this
-// interface.
-type CwdGatedProvider interface {
-	// ShouldCapture inspects the raw hook stdin payload and returns true
-	// when the session originates from a repo that should be captured.
-	// The payload is the unmodified bytes that ParseHookEvent would
-	// otherwise consume; implementations must not retain it. Returning
-	// false suppresses every downstream side effect for this invocation.
-	//
-	// activeRepos is the broker's current set of registered, active
-	// repos. Implementations match the payload's working directory
-	// against this set using whatever canonicalization rules fit the
-	// provider (typically resolving the cwd to a git repo root).
-	//
-	// Errors are treated as "do not capture" by the capture entrypoint;
-	// because that entrypoint suppresses every downstream side effect
-	// when the gate denies, errors do NOT reach the hook-error log
-	// either (logging a parse failure here would itself leak that a
-	// hook fired outside any registered repo, defeating the privacy
-	// boundary). Implementations should still return errors for genuine
-	// malformed input so callers writing structured tests can
-	// distinguish "deny" from "broken". Routine misses (cwd outside
-	// any registered repo) return false with a nil error.
-	ShouldCapture(ctx context.Context, payload []byte, activeRepos []broker.RegisteredRepo) (bool, error)
 }

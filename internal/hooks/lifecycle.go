@@ -388,7 +388,7 @@ func Dispatch(ctx context.Context, provider HookProvider, event *Event, bh *brok
 		benchCtx, benchScope := doctor.WithBenchScope(ctx)
 		hookStart := time.Now()
 
-		// Record the subagent prompt from PreToolUse[Agent].
+		// Record the delegated subagent prompt.
 		// Route the hook-derived records without advancing transcript state.
 		state, err := LoadCaptureState(event.SessionID)
 		if errors.Is(err, ErrNoCaptureState) {

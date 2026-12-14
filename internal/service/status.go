@@ -14,6 +14,7 @@ import (
 	"github.com/semanticash/cli/internal/auth"
 	"github.com/semanticash/cli/internal/broker"
 	"github.com/semanticash/cli/internal/git"
+	"github.com/semanticash/cli/internal/hooks"
 	sqlstore "github.com/semanticash/cli/internal/store/sqlite"
 	sqldb "github.com/semanticash/cli/internal/store/sqlite/db"
 	"github.com/semanticash/cli/internal/util"
@@ -25,6 +26,8 @@ func NewStatusService() *StatusService { return &StatusService{} }
 
 type StatusInput struct {
 	RepoPath string
+	// Registry, when set, adds each agent's user-level hooks to the result.
+	Registry *hooks.Registry
 }
 
 type StatusResult struct {
@@ -44,6 +47,7 @@ type StatusResult struct {
 	AutoPlaybook       bool                   `json:"auto_playbook"`
 	GitTrailers        bool                   `json:"git_trailers"`
 	GitHooks           string                 `json:"git_hooks,omitempty"`
+	AgentHooks         []AgentHookResult      `json:"agent_hooks,omitempty"`
 	LastCheckpoint     *LastCheckpointInfo    `json:"last_checkpoint,omitempty"`
 	BlockedBy          *BlockedCheckpointInfo `json:"blocked_by,omitempty"`
 	AuditReadiness     *AuditReadiness        `json:"audit_readiness,omitempty"`
@@ -141,6 +145,9 @@ func (s *StatusService) Status(ctx context.Context, in StatusInput) (*StatusResu
 		AutoPlaybook: util.IsPlaybookEnabled(semDir),
 		GitTrailers:  util.TrailersEnabled(semDir),
 		GitHooks:     GitHookStatus(ctx, repoRoot),
+	}
+	if in.Registry != nil {
+		result.AgentHooks = AgentHookStatuses(ctx, in.Registry)
 	}
 
 	h, err := sqlstore.Open(ctx, dbPath, sqlstore.UserFacingOpenOptions())

@@ -1,9 +1,9 @@
 {
   "name": "subagent_prompt",
-  "description": "PreToolUse[Agent] with a prompt",
+  "description": "PostToolUse[Agent] with a prompt",
   "expected_events": [
     {
-      "EventID": "15854eb749175ad008d847b0f1a3865515fdf32a7f84cd682884d9a923a511d7",
+      "EventID": "5e2f1a115bd7b059045559b57596297e4ff00f9e00c833eebbf24dc57a0812ea",
       "SourceKey": "/workspace/.claude/projects/test/sess-claude-1.jsonl",
       "Provider": "claude_code",
       "Timestamp": 1714000040000,

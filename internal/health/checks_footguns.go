@@ -3,9 +3,6 @@ package health
 import (
 	"context"
 	"fmt"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -21,16 +18,6 @@ const hookErrorWindow = 24 * time.Hour
 // 200 lines is plenty for any 24h window with a few real failures
 // and keeps the worst-case parse work bounded.
 const hookErrorTailLines = 200
-
-// claudeTrackedSettingsBasename is the tracked Claude settings
-// file. When Semantica hooks land here they get committed and
-// teammates without Semantica see hook errors.
-const claudeTrackedSettingsBasename = "settings.json"
-
-// claudeMarker is the substring that identifies a Semantica-owned
-// Claude Code hook. Mirrors the constant defined in
-// internal/hooks/claude/claude.go.
-const claudeMarker = "semantica capture claude-code"
 
 // checkHookErrors reads the global hook-errors.log sidecar and
 // reports recent failures grouped by `provider/hook`. The sidecar
@@ -159,74 +146,4 @@ func hookErrorLogRemediation() string {
 		return "inspect " + path + " for full error context"
 	}
 	return "inspect hook-errors.log under your Semantica config dir"
-}
-
-// checkProviderFootguns flags provider-specific configurations that
-// can cause confusing or missing capture behavior.
-//
-//   - Claude Code: Semantica hooks should live in `settings.local.json`
-//     (gitignored). When they leak into the tracked `settings.json`
-//     they get committed, breaking teammates without Semantica.
-func checkProviderFootguns(ctx context.Context, opts Options) []Check {
-	if opts.RepoPath == "" {
-		return nil
-	}
-
-	var checks []Check
-	for _, p := range listRegistryProviders(opts) {
-		if !p.AreHooksInstalled(ctx, opts.RepoPath) {
-			continue
-		}
-		if p.Name() == "claude-code" {
-			if c, ok := claudeTrackedHookCheck(opts.RepoPath); ok {
-				checks = append(checks, c)
-			}
-		}
-	}
-	return checks
-}
-
-// claudeTrackedHookCheck warns when Semantica's Claude hooks are in
-// a `.claude/settings.json` that git will actually commit. Many repos
-// keep both `settings.json` and `settings.local.json` ignored locally;
-// the warning is only shown after confirming git does not ignore the
-// file.
-//
-// Returns ok=false when the file is missing, has no Semantica marker,
-// or git says the path is ignored. If git cannot confirm the path is
-// ignored, the warning is shown.
-func claudeTrackedHookCheck(repoPath string) (Check, bool) {
-	tracked := filepath.Join(repoPath, ".claude", claudeTrackedSettingsBasename)
-	data, err := os.ReadFile(tracked)
-	if err != nil {
-		return Check{}, false
-	}
-	if !strings.Contains(string(data), claudeMarker) {
-		return Check{}, false
-	}
-	if isGitIgnored(repoPath, tracked) {
-		return Check{}, false
-	}
-	return Check{
-		Category:    "footguns",
-		ID:          "claude_tracked_settings",
-		Status:      StatusWarn,
-		Message:     "Claude Code hooks are configured in .claude/settings.json, which is not gitignored",
-		Remediation: "move Semantica hooks to .claude/settings.local.json (gitignored) so teammates without Semantica are unaffected",
-	}, true
-}
-
-// isGitIgnored reports whether `git check-ignore` considers path
-// ignored relative to repoPath. Any non-zero result is treated as
-// "not confirmed ignored".
-func isGitIgnored(repoPath, path string) bool {
-	cmd := exec.Command("git", "-C", repoPath, "check-ignore", "--quiet", path)
-	err := cmd.Run()
-	if err == nil {
-		// Exit 0: path is ignored.
-		return true
-	}
-	// Exit 1 means not ignored; 128 and other non-zero statuses mean git
-	// could not answer. In both cases the caller should keep the warning.
-	return false
 }

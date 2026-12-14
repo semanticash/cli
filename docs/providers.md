@@ -1,6 +1,17 @@
 # AI Provider Integrations
 
-Semantica supports seven AI coding providers, all using repo-local hooks in the provider's configuration file. Capture is additionally gated by the session's enabled repo before any broker or blob side effects run. Captured events are routed to the repo's lineage database via the broker.
+Semantica supports four AI coding providers. `semantica install` adds hooks to the user-level config of Claude Code, Codex and GitHub Copilot CLI; `semantica enable` adds Cursor hooks to each repository.
+
+| Agent | Hook file | Relocated by |
+|-------|-----------|--------------|
+| Claude Code | `~/.claude/settings.json` | `CLAUDE_CONFIG_DIR` |
+| Codex | `~/.codex/hooks.json` | `CODEX_HOME` |
+| GitHub Copilot CLI | `~/.copilot/hooks/semantica.json` | `COPILOT_HOME` |
+| Cursor | `<repo>/.cursor/hooks.json` | - |
+
+User-level hooks run in every session on the machine. Before any parsing or storage, capture checks that the session concerns an enabled repository; other sessions exit without recording anything. Every hook command calls `semantica` from `PATH` through a guard that exits 0 when it is missing, prints nothing on stdout, and has a 60-second timeout where the agent supports one. `SEMANTICA_DISABLED=1` silences all of them. No user-level hook runs before a tool, so a failing hook can never block a tool call. Captured events are routed to the repo's lineage database via the broker.
+
+`semantica install` keeps other hooks in each file and copies a file to `<file>.semantica-backup` before changing it; `semantica uninstall` removes only Semantica's entries. `semantica status` and `semantica doctor` show each agent's hooks as installed, missing, out of date, or turned off by the agent's settings.
 
 Semantica reads session transcripts passively - it never modifies agent session logs or transcript files.
 
@@ -19,15 +30,15 @@ The exact storage and offset model is provider-specific. Some providers read fro
 
 ## OpenAI Codex
 
-**Hook config**: `<repo>/.codex/hooks.json` (repo-local project layer); `~/.codex/config.toml` for the global `[features] hooks = true` gate.
+**Hook config**: `$CODEX_HOME/hooks.json` (default `~/.codex/hooks.json`), written by `semantica install`.
 
-Semantica installs hooks in the repository and enables `[features] hooks = true` in the global Codex config. It does not modify user-global hooks.
+Hooks are on by default in current Codex releases, so Semantica does not touch `config.toml`. If `[features] hooks = false` (or the older `codex_hooks = false`) is set there, `semantica status` and `semantica doctor` report the hooks as turned off.
 
-**Trust**: review project hooks with `/hooks` in the Codex CLI or Settings > Hooks in the desktop app. Semantica does not preapprove them.
+**Approval**: Codex asks you to approve each new or changed hook. After `semantica install`, run `/hooks` in the Codex CLI or open Settings > Hooks in the desktop app and approve Semantica's hooks. The commands stay the same across Semantica upgrades, so this is needed once. Semantica does not preapprove them.
 
-**Migration**: older releases installed user-global hooks. These remain active to avoid breaking other repositories. Capture deduplicates repeated deliveries, but the extra process adds latency and lock contention. Remove the legacy Semantica entry from `~/.codex/hooks.json` after migrating your repositories.
+**Repository hooks**: Codex runs user and project hooks side by side. `semantica install` removes the `.codex/hooks.json` entries earlier Semantica versions wrote into enabled repositories.
 
-Semantica installs the same hook entries for both the standalone `codex` CLI and the Codex desktop app, which share the same runtime and config format.
+The standalone `codex` CLI and the Codex desktop app share the same hooks file.
 
 ### Detection
 
@@ -35,21 +46,16 @@ Detected by resolving the `codex` executable on `PATH`, by checking for `~/.code
 
 ### Hooks
 
-Semantica registers five Codex hooks:
+Semantica registers four Codex hooks:
 
 - **`SessionStart`** - Records lifecycle metadata.
 - **`UserPromptSubmit`** - Stores the prompt blob and capture boundary.
-- **`PreToolUse[Bash]`** - Registers a bounded workspace snapshot for shell-tool evidence.
 - **`PostToolUse[apply_patch|Bash|Write|Edit]`** - Captures tool steps directly from hook payloads.
 - **`Stop`** - Marks the turn complete and packages captured events.
 
-Before parsing a payload or opening storage, Semantica verifies that its `cwd` belongs to an enabled repository. Other sessions exit without recording data.
-
 ### Attribution
 
-Codex `apply_patch` operations are parsed per file. Add and update sections with new content synthesize the same assistant payload shape used by Claude `Write`, so changed lines can receive line-level attribution. Delete sections, empty-file adds, deletion-only updates, and rename source paths are recorded as provider-touch evidence without inflating headline AI percentages. Pre- and post-Bash hooks capture bounded workspace deltas; the default v2 scorer can attribute surviving changes made by scripts, formatters, and generators.
-
-When capture state is active, Semantica snapshots eligible Bash calls even if `attribution_v2` is disabled. The flag controls scoring, not capture. A delta shows that changes appeared while the tool ran; it does not prove exclusive authorship.
+Codex `apply_patch` operations are parsed per file. Add and update sections with new content synthesize the same assistant payload shape used by Claude `Write`, so changed lines can receive line-level attribution. Delete sections, empty-file adds, deletion-only updates, and rename source paths are recorded as provider-touch evidence without inflating headline AI percentages. Bash commands are recorded as steps; files a command changes are not snapshotted, so they carry no line-level AI attribution.
 
 ### Skills and Handoff
 
@@ -60,26 +66,27 @@ When capture state is active, Semantica snapshots eligible Bash calls even if `a
 ### Limitations
 
 - Codex rollout/session files are not replayed. Hook payloads are the capture source.
-- Tool-delta scoring is on by default. Set `attribution_v2: false` to opt out of scoring verified Codex Bash workspace deltas.
-- Legacy user-global hooks still require an enabled repository and otherwise record nothing.
+- Hooks stay inactive until approved in `/hooks`.
 
 ---
 
 ## Claude Code
 
-**Hook config**: `.claude/settings.local.json`
+**Hook config**: `$CLAUDE_CONFIG_DIR/settings.json` (default `~/.claude/settings.json`), written by `semantica install`.
 
-Claude Code stores JSONL transcripts under `~/.claude/projects/`, including user, assistant, attachment, and lifecycle records.
+Claude Code stores JSONL transcripts under `~/.claude/projects/` (or `$CLAUDE_CONFIG_DIR/projects/`), including user, assistant, attachment, and lifecycle records.
+
+If `disableAllHooks` or `allowManagedHooksOnly` is set in the user settings or the machine's managed settings, Claude Code skips these hooks; `semantica status` and `semantica doctor` report them as turned off. `semantica install` removes the hooks earlier Semantica versions wrote into enabled repositories' `.claude/settings.local.json` or `.claude/settings.json`.
+
+Cursor also runs the hooks in `~/.claude/settings.json`. Semantica records a session under Claude Code only when its transcript is under Claude Code's `projects` folder, so a Cursor session that runs these hooks records nothing under Claude Code.
 
 ### Hooks
 
-Semantica registers the following hooks in `.claude/settings.local.json`:
+Semantica registers the following hooks:
 
 - **`UserPromptSubmit`** - Saves the current transcript offset and records the prompt.
 - **`PostToolUse[Write]`**, **`PostToolUse[Edit]`**, **`PostToolUse[Bash]`** - Capture direct file and shell provenance from hook payloads.
-- **`PreToolUse[Bash]`** - Registers a bounded workspace snapshot for pending shell-tool evidence.
-- **`PreToolUse[Agent]`** - Captures the delegated subagent prompt.
-- **`PostToolUse[Agent]`** - Captures the delegated subagent boundary.
+- **`PostToolUse[Agent]`** - Captures the delegated subagent prompt and boundary.
 - **`Stop`** - Replays the transcript from the saved offset and packages the completed turn.
 - **`SessionStart`** / **`SessionEnd`** - Lifecycle tracking and final flush.
 
@@ -100,15 +107,15 @@ This input evidence is local-only. It does not change line attribution or feed h
 
 ### Attribution
 
-Claude Code tool calls include file paths and content. Semantica uses direct `Write` and `Edit` payloads plus transcript replay for line attribution. Pre- and post-Bash hooks also capture bounded workspace deltas. The default v2 scorer can attribute surviving Bash-written lines and retain file-level evidence when line matching is unavailable.
-
-When capture state is active, Semantica snapshots eligible Bash calls even if `attribution_v2` is disabled. The flag controls scoring, not capture. A delta shows that changes appeared while the tool ran; it does not prove exclusive authorship.
+Claude Code tool calls include file paths and content. Semantica uses direct `Write` and `Edit` payloads plus transcript replay for line attribution. Bash commands are recorded as steps; files a command changes are not snapshotted, so they carry no line-level AI attribution.
 
 ---
 
 ## Cursor
 
-**Hook config**: `.cursor/hooks.json`
+**Hook config**: `<repo>/.cursor/hooks.json`, written by `semantica enable`.
+
+Cursor hooks stay per repository for now. Cursor runs the hooks in `~/.claude/settings.json` as well as its own; those deliveries record nothing under Claude Code (see above). Other agents that run a repository's Cursor hooks record nothing under Cursor when their transcript is outside `~/.cursor`.
 
 The Cursor provider covers both Cursor IDE and Cursor CLI. Both share the same `.cursor/` configuration directory and hooks file, but the hook surface is not identical across the two environments.
 
@@ -163,21 +170,22 @@ Cursor after `semantica enable` so the new hooks are loaded. See the
 
 ## GitHub Copilot
 
-**Hook config**: `.github/hooks/semantica.json`
+**Hook config**: `$COPILOT_HOME/hooks/semantica.json` (default `~/.copilot/hooks/semantica.json`), a file of Semantica's own written by `semantica install`.
 
-Copilot CLI stores session transcripts as JSONL event files at `~/.copilot/session-state/<sessionId>/events.jsonl`, alongside a `workspace.yaml` with project metadata.
+Copilot CLI stores session transcripts as JSONL event files at `~/.copilot/session-state/<sessionId>/events.jsonl` (under `$COPILOT_HOME` when set), alongside a `workspace.yaml` with project metadata.
+
+Copilot runs user and repository hooks side by side. `semantica install` removes the `.github/hooks/semantica.json` files earlier Semantica versions wrote into enabled repositories.
 
 ### Detection
 
-Detected by checking for the existence of `~/.copilot`.
+Detected by checking for the existence of `~/.copilot` (or `$COPILOT_HOME`).
 
 ### Hooks
 
-Semantica installs the following hooks in `.github/hooks/semantica.json`:
+Semantica installs the following hooks:
 
 - **`userPromptSubmitted`** - Saves the current transcript offset and records the prompt.
-- **`preToolUse`** - Captures subagent prompt boundaries before `task` delegation.
-- **`postToolUse`** - Captures direct file and shell provenance for `create`, `edit`, and `bash`.
+- **`postToolUse`** - Captures direct file and shell provenance for `create`, `edit`, and `bash`, and the delegated prompt for `task`.
 - **`agentStop`** - Replays the transcript from the saved offset and packages the completed turn.
 - **`sessionStart`** / **`sessionEnd`** - Lifecycle tracking and final flush.
 - **`subagentStop`** - Captures the canonical subagent completion boundary.
@@ -189,42 +197,36 @@ Copilot CLI uses direct hook provenance for:
 - **`bash`** -> `Bash`
 - **`task`** -> `Agent`
 
-The `task` tool provides the delegated-work prompt at dispatch time. Copilot reports completion through `subagentStop`; transcript replay remains in place as a fallback and as an additional source of session context.
+The `task` tool's `postToolUse` carries the delegated-work prompt. Copilot reports completion through `subagentStop`; transcript replay remains in place as a fallback and as an additional source of session context.
 
 ### Limitations
 
 - Copilot runs sub-tasks in-process. Subagent inner tool calls (file reads, edits, shell commands made inside a `task`-delegated agent) are not persisted by Copilot anywhere readable, so attribution captures only the dispatch prompt and the completion boundary. Direct user-driven edits get full line-level attribution.
-- `subagentStop` is the canonical subagent completion boundary. The `task` post-tool-use hook is a dispatch acknowledgement and does not emit a separate completion event.
+- `subagentStop` is the canonical subagent completion boundary. The `task` post-tool-use hook records the prompt and does not emit a separate completion event.
 - `toolArgs` can arrive either as a JSON string or as a structured object, so the provider normalizes both shapes before capture.
 
 ---
 
 ## Provider detection
 
-When you run `semantica enable`, the CLI calls each provider's `IsAvailable()` method. Detection varies by provider: some check for an executable on `PATH` and common install locations (Claude Code, Codex), and some check for a provider-specific data directory (Cursor checks `~/.cursor`, Copilot checks `~/.copilot`, Codex checks `~/.codex`). For Claude Code, the CLI also discovers the native binary bundled inside the VS Code extension (`~/.vscode/extensions/anthropic.claude-code-*/resources/native-binary/claude`) when the standalone CLI is not on PATH. Detected providers are recorded as a string array in `.semantica/settings.json`:
+`semantica install` and `semantica enable` call each provider's `IsAvailable()` method. Detection varies by provider: some check for an executable on `PATH` and common install locations (Codex), and some check for a provider-specific data directory (Claude Code checks `~/.claude` or `$CLAUDE_CONFIG_DIR`, Cursor checks `~/.cursor`, Copilot checks `~/.copilot` or `$COPILOT_HOME`, Codex checks `~/.codex` or `$CODEX_HOME`). `semantica install` sets up hooks only for agents it finds.
 
-```json
-{
-  "providers": ["claude-code", "codex", "cursor", "copilot"]
-}
-```
-
-Re-run `semantica enable --force` to re-detect providers after installing a new AI tool. Use `semantica agents` to interactively toggle which providers have hooks installed.
+Re-run `semantica install` after installing a new AI tool. For Cursor, re-run `semantica enable --force` or use `semantica agents` to toggle its repository hooks.
 
 ## Adding provider support
 
 ## Reloading agents after enable
 
-When `semantica enable` installs hooks, agents that are already running may not
-pick up the new configuration immediately. Most agents read their hook config at
-session or workspace start, not continuously.
+When `semantica install` or `semantica enable` installs hooks, agents that are
+already running may not pick up the new configuration immediately. Most agents
+read their hook config at session or workspace start, not continuously.
 
-If an agent is already running when you enable Semantica, restart or reload/resume it:
+If an agent is already running when you set up Semantica, restart or reload/resume it:
 
 | Provider | How to reload |
 |----------|---------------|
 | Claude Code | Type `/reload-plugins` in the active session, or start a new session |
-| Codex | Start a new session |
+| Codex | Approve the hooks in `/hooks`, then start a new session |
 | Cursor IDE | Reload the window (Ctrl+Shift+P > Reload Window) or restart Cursor |
 | GitHub Copilot | Restart the IDE or CLI session |
 
@@ -233,7 +235,7 @@ commits will show 0% AI attribution.
 
 ---
 
-Provider integrations live in `internal/hooks/<provider>/`. Each provider implements the `HookProvider` interface: detection, hook install/uninstall, event parsing, transcript reading. Provider wiring is explicit and centralized in `internal/providers/composition.go`; provider packages do not self-register through package initialization.
+Provider integrations live in `internal/hooks/<provider>/`. Each provider implements the `HookProvider` interface (detection, event parsing, transcript reading) and either `UserHookInstaller` (hooks in the agent's user-level config, set up by `semantica install`) or `RepoHookInstaller` (hooks in each repository, set up by `semantica enable`). Provider wiring is explicit and centralized in `internal/providers/composition.go`; provider packages do not self-register through package initialization.
 
 To add a new provider:
 

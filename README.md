@@ -9,7 +9,7 @@ Semantica tracks AI coding activity in your repositories and ties it to your Git
 
 It answers the question Git cannot: **who or what wrote this code, and how did it happen?**
 
-It works by installing lightweight Git hooks that record commit lineage, ingest AI agent data, and compute attribution locally.
+It works by installing lightweight Git and agent hooks that record commit lineage, ingest AI agent data, and compute attribution locally.
 Core capture works with zero configuration beyond `semantica install` once per machine and `semantica enable` in each repository.
 
 Website: [semantica.sh](https://www.semantica.sh)
@@ -86,8 +86,8 @@ semantica completion fish | source     # fish
 
 ```bash
 cd /path/to/your/repo
-semantica install       # once per machine: sets up git hooks in the global git config
-semantica enable        # adds this repo, installs agent hooks, creates a baseline lineage record
+semantica install       # once per machine: sets up git hooks and agent hooks
+semantica enable        # adds this repo and creates a baseline lineage record
 ```
 <p align="left">
   <img src="docs/images/semantica-enable-view-screen.png" alt="semantica enable output" width="600">
@@ -319,19 +319,21 @@ user-scoped refresh command to run afterward.
 
 ## Supported AI providers
 
-| Provider | Hook config | Detection |
+| Provider | Hook config | Set up by |
 |----------|-------------|-----------|
-| Claude Code | `.claude/settings.local.json` | Auto |
-| OpenAI Codex | `.codex/hooks.json`; `~/.codex/config.toml` feature gate | Auto |
-| Cursor (IDE and CLI) | `.cursor/hooks.json` | Auto |
-| GitHub Copilot | `.github/hooks/semantica.json` | Auto |
+| Claude Code | `~/.claude/settings.json` (`$CLAUDE_CONFIG_DIR`) | `semantica install` |
+| OpenAI Codex | `~/.codex/hooks.json` (`$CODEX_HOME`) | `semantica install` |
+| GitHub Copilot CLI | `~/.copilot/hooks/semantica.json` (`$COPILOT_HOME`) | `semantica install` |
+| Cursor (IDE and CLI) | `<repo>/.cursor/hooks.json` | `semantica enable` |
 
-Providers are detected automatically during `semantica enable`. For each
-detected provider, Semantica installs lightweight hooks in the provider's
-configuration so agent activity can be captured in real time. Session data is
-read passively - Semantica never modifies agent session logs or transcripts.
-Codex project hooks must be trusted with `/hooks` in the CLI or Settings >
-Hooks in the desktop app. See the
+`semantica install` adds lightweight hooks to the user-level config of each
+supported agent it finds, backing up any file it changes, so agent activity can
+be captured in real time. These hooks run in every session on the machine and
+store nothing outside the repositories you enabled. Cursor hooks are still set
+up per repository by `semantica enable`. Session data is read passively -
+Semantica never modifies agent session logs or transcripts. Codex asks you to
+approve new hooks: run `/hooks` in the Codex CLI (or Settings > Hooks in the
+desktop app) after `semantica install`. See the
 [provider-specific](docs/providers.md) docs for setup details.
 
 

@@ -2,289 +2,13 @@ package copilot
 
 import (
 	"context"
-	"encoding/json"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/semanticash/cli/internal/hooks"
 )
-
-func TestInstallHooks_CreatesFile(t *testing.T) {
-	dir := t.TempDir()
-
-	p := &Provider{}
-	count, err := p.InstallHooks(context.Background(), dir, "/usr/local/bin/semantica")
-	if err != nil {
-		t.Fatalf("install: %v", err)
-	}
-	if count != 7 {
-		t.Errorf("count: got %d, want 7", count)
-	}
-
-	data, err := os.ReadFile(filepath.Join(dir, ".github", "hooks", "semantica.json"))
-	if err != nil {
-		t.Fatalf("read: %v", err)
-	}
-
-	var cfg copilotHooksFile
-	if err := json.Unmarshal(data, &cfg); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-
-	if cfg.Version != 1 {
-		t.Errorf("version: got %d, want 1", cfg.Version)
-	}
-
-	// Verify all hook points.
-	for _, hp := range []string{"userPromptSubmitted", "preToolUse", "postToolUse", "agentStop", "sessionStart", "sessionEnd", "subagentStop"} {
-		defs, ok := cfg.Hooks[hp]
-		if !ok {
-			t.Errorf("missing hook point %q", hp)
-			continue
-		}
-		if len(defs) != 1 {
-			t.Errorf("%s: got %d defs, want 1", hp, len(defs))
-			continue
-		}
-		if defs[0].Type != "command" {
-			t.Errorf("%s: type = %q, want %q", hp, defs[0].Type, "command")
-		}
-		if !strings.Contains(defs[0].Bash, semanticaMarker) {
-			t.Errorf("%s: bash doesn't contain marker: %q", hp, defs[0].Bash)
-		}
-		if !strings.Contains(defs[0].Bash, "/usr/local/bin/semantica") {
-			t.Errorf("%s: bash doesn't contain binary path: %q", hp, defs[0].Bash)
-		}
-	}
-}
-
-func TestInstallHooks_Idempotent(t *testing.T) {
-	dir := t.TempDir()
-	p := &Provider{}
-
-	if _, err := p.InstallHooks(context.Background(), dir, "semantica"); err != nil {
-		t.Fatalf("first install: %v", err)
-	}
-	_, err := p.InstallHooks(context.Background(), dir, "semantica")
-	if err != nil {
-		t.Fatalf("second install: %v", err)
-	}
-
-	data, err := os.ReadFile(filepath.Join(dir, ".github", "hooks", "semantica.json"))
-	if err != nil {
-		t.Fatalf("read hooks: %v", err)
-	}
-	var cfg copilotHooksFile
-	if err := json.Unmarshal(data, &cfg); err != nil {
-		t.Fatalf("unmarshal hooks: %v", err)
-	}
-
-	// Each hook point should have exactly 1 entry (not duplicated).
-	for hp, defs := range cfg.Hooks {
-		if len(defs) != 1 {
-			t.Errorf("%s: got %d defs after double install, want 1", hp, len(defs))
-		}
-	}
-}
-
-func TestInstallHooks_PreservesExistingHooks(t *testing.T) {
-	dir := t.TempDir()
-
-	// Pre-create a hooks file with an existing entry.
-	hooksDir := filepath.Join(dir, ".github", "hooks")
-	if err := os.MkdirAll(hooksDir, 0o755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-	existing := `{
-  "version": 1,
-  "hooks": {
-    "userPromptSubmitted": [{"type": "command", "bash": "echo custom hook"}]
-  }
-}`
-	if err := os.WriteFile(filepath.Join(hooksDir, "semantica.json"), []byte(existing), 0o644); err != nil {
-		t.Fatalf("write fixture: %v", err)
-	}
-
-	p := &Provider{}
-	_, err := p.InstallHooks(context.Background(), dir, "semantica")
-	if err != nil {
-		t.Fatalf("install: %v", err)
-	}
-
-	data, err := os.ReadFile(filepath.Join(hooksDir, "semantica.json"))
-	if err != nil {
-		t.Fatalf("read hooks: %v", err)
-	}
-	var cfg copilotHooksFile
-	if err := json.Unmarshal(data, &cfg); err != nil {
-		t.Fatalf("unmarshal hooks: %v", err)
-	}
-
-	// userPromptSubmitted should have both the original and semantica hooks.
-	defs := cfg.Hooks["userPromptSubmitted"]
-	if len(defs) != 2 {
-		t.Fatalf("userPromptSubmitted: got %d defs, want 2", len(defs))
-	}
-}
-
-func TestUninstallHooks_RemovesSemanticaEntries(t *testing.T) {
-	dir := t.TempDir()
-	p := &Provider{}
-
-	if _, err := p.InstallHooks(context.Background(), dir, "semantica"); err != nil {
-		t.Fatalf("install: %v", err)
-	}
-
-	err := p.UninstallHooks(context.Background(), dir)
-	if err != nil {
-		t.Fatalf("uninstall: %v", err)
-	}
-
-	// File should be removed since no hooks remain.
-	hooksPath := filepath.Join(dir, ".github", "hooks", "semantica.json")
-	if _, err := os.Stat(hooksPath); !os.IsNotExist(err) {
-		t.Error("hooks file should be removed when empty")
-	}
-}
-
-func TestUninstallHooks_PreservesOtherEntries(t *testing.T) {
-	dir := t.TempDir()
-	p := &Provider{}
-
-	// Install semantica hooks first.
-	if _, err := p.InstallHooks(context.Background(), dir, "semantica"); err != nil {
-		t.Fatalf("install: %v", err)
-	}
-
-	// Add a non-semantica hook.
-	hooksPath := filepath.Join(dir, ".github", "hooks", "semantica.json")
-	data, err := os.ReadFile(hooksPath)
-	if err != nil {
-		t.Fatalf("read hooks: %v", err)
-	}
-	var cfg copilotHooksFile
-	if err := json.Unmarshal(data, &cfg); err != nil {
-		t.Fatalf("unmarshal hooks: %v", err)
-	}
-	cfg.Hooks["userPromptSubmitted"] = append(cfg.Hooks["userPromptSubmitted"],
-		copilotHookDef{Type: "command", Bash: "echo custom"})
-	out, err := json.MarshalIndent(cfg, "", "  ")
-	if err != nil {
-		t.Fatalf("marshal hooks: %v", err)
-	}
-	if err := os.WriteFile(hooksPath, out, 0o644); err != nil {
-		t.Fatalf("write hooks: %v", err)
-	}
-
-	// Uninstall.
-	if err := p.UninstallHooks(context.Background(), dir); err != nil {
-		t.Fatalf("uninstall: %v", err)
-	}
-
-	// File should still exist with the custom hook.
-	data, err = os.ReadFile(hooksPath)
-	if err != nil {
-		t.Fatalf("hooks file should still exist: %v", err)
-	}
-	if err := json.Unmarshal(data, &cfg); err != nil {
-		t.Fatalf("unmarshal hooks after uninstall: %v", err)
-	}
-	defs := cfg.Hooks["userPromptSubmitted"]
-	if len(defs) != 1 || defs[0].Bash != "echo custom" {
-		t.Errorf("custom hook should be preserved, got %v", defs)
-	}
-}
-
-func TestInstallHooks_UnreadableFilePropagatesError(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("symlink-loop read injection requires unix")
-	}
-	dir := t.TempDir()
-	hooksPath := filepath.Join(dir, ".github", "hooks", "semantica.json")
-	if err := os.MkdirAll(filepath.Dir(hooksPath), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	// A self-referential symlink fails reads with ELOOP, not ENOENT.
-	if err := os.Symlink("semantica.json", hooksPath); err != nil {
-		t.Fatal(err)
-	}
-
-	p := &Provider{}
-	if _, err := p.InstallHooks(context.Background(), dir, "semantica"); err == nil {
-		t.Fatal("expected error for unreadable semantica.json")
-	}
-	if target, err := os.Readlink(hooksPath); err != nil || target != "semantica.json" {
-		t.Fatalf("semantica.json was rewritten: target=%q err=%v", target, err)
-	}
-}
-
-func TestUninstallHooks_MalformedFilePropagatesError(t *testing.T) {
-	dir := t.TempDir()
-	hooksPath := filepath.Join(dir, ".github", "hooks", "semantica.json")
-	if err := os.MkdirAll(filepath.Dir(hooksPath), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	corrupt := []byte("{not json")
-	if err := os.WriteFile(hooksPath, corrupt, 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	p := &Provider{}
-	err := p.UninstallHooks(context.Background(), dir)
-	if err == nil || !strings.Contains(err.Error(), "parse") {
-		t.Fatalf("err = %v, want parse failure", err)
-	}
-	if data, readErr := os.ReadFile(hooksPath); readErr != nil || string(data) != string(corrupt) {
-		t.Errorf("malformed file modified by failed uninstall: %q err=%v", data, readErr)
-	}
-}
-
-func TestUninstallHooks_NoFile(t *testing.T) {
-	dir := t.TempDir()
-	p := &Provider{}
-
-	// Should not error when file doesn't exist.
-	if err := p.UninstallHooks(context.Background(), dir); err != nil {
-		t.Errorf("uninstall with no file: %v", err)
-	}
-}
-
-func TestAreHooksInstalled(t *testing.T) {
-	dir := t.TempDir()
-	p := &Provider{}
-
-	if p.AreHooksInstalled(context.Background(), dir) {
-		t.Error("should be false before install")
-	}
-
-	if _, err := p.InstallHooks(context.Background(), dir, "semantica"); err != nil {
-		t.Fatalf("install: %v", err)
-	}
-
-	if !p.AreHooksInstalled(context.Background(), dir) {
-		t.Error("should be true after install")
-	}
-}
-
-func TestHookBinary(t *testing.T) {
-	dir := t.TempDir()
-	p := &Provider{}
-
-	if _, err := p.InstallHooks(context.Background(), dir, "/opt/homebrew/bin/semantica"); err != nil {
-		t.Fatalf("install: %v", err)
-	}
-
-	bin, err := p.HookBinary(context.Background(), dir)
-	if err != nil {
-		t.Fatalf("hook binary: %v", err)
-	}
-	if bin != "/opt/homebrew/bin/semantica" {
-		t.Errorf("binary: got %q, want %q", bin, "/opt/homebrew/bin/semantica")
-	}
-}
 
 func TestParseHookEvent_UserPromptSubmitted(t *testing.T) {
 	p := &Provider{}
@@ -332,44 +56,6 @@ func TestParseHookEvent_AgentStop(t *testing.T) {
 	}
 }
 
-func TestParseHookEvent_PreToolUseTask(t *testing.T) {
-	p := &Provider{}
-	input := `{
-		"sessionId":"abc-123",
-		"timestamp":111,
-		"cwd":"/projects/test",
-		"toolCalls":[
-			{
-				"id":"call_intent_1",
-				"name":"report_intent",
-				"args":"{\"intent\":\"Creating JSON via subagent\"}"
-			},
-			{
-				"id":"call_task_123",
-				"name":"task",
-				"args":"{\"description\":\"Create JSON\",\"prompt\":\"Do the work\",\"agent_type\":\"general-purpose\",\"name\":\"json-creator\"}"
-			}
-		]
-	}`
-
-	event, err := p.ParseHookEvent(context.Background(), "pre-tool-use", strings.NewReader(input))
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
-	if event.Type != hooks.SubagentPromptSubmitted {
-		t.Fatalf("type: got %v, want SubagentPromptSubmitted", event.Type)
-	}
-	if event.ToolName != "Agent" {
-		t.Fatalf("tool_name: got %q, want Agent", event.ToolName)
-	}
-	if event.ToolUseID != "call_task_123" {
-		t.Fatalf("tool_use_id: got %q, want call_task_123", event.ToolUseID)
-	}
-	if string(event.ToolInput) != `{"description":"Create JSON","prompt":"Do the work","agent_type":"general-purpose","name":"json-creator"}` {
-		t.Fatalf("tool_input: got %s", event.ToolInput)
-	}
-}
-
 func TestParseHookEvent_PostToolUseEdit(t *testing.T) {
 	p := &Provider{}
 	input := `{
@@ -399,8 +85,8 @@ func TestParseHookEvent_PostToolUseEdit(t *testing.T) {
 	}
 }
 
-// TestParseHookEvent_PostToolUseTask keeps dispatch acknowledgements
-// from becoming duplicate completion events.
+// TestParseHookEvent_PostToolUseTask records the delegated prompt;
+// subagent-stop is the completion.
 func TestParseHookEvent_PostToolUseTask(t *testing.T) {
 	p := &Provider{}
 	input := `{
@@ -416,8 +102,14 @@ func TestParseHookEvent_PostToolUseTask(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
-	if event != nil {
-		t.Errorf("expected nil event for post-tool-use of task, got %+v", event)
+	if event == nil || event.Type != hooks.SubagentPromptSubmitted {
+		t.Fatalf("event = %+v, want SubagentPromptSubmitted", event)
+	}
+	if event.ToolName != "Agent" || event.ToolUseID == "" {
+		t.Errorf("tool = %q id = %q, want Agent with a synthetic id", event.ToolName, event.ToolUseID)
+	}
+	if string(event.ToolInput) != `{"description":"Create JSON","prompt":"Do the work","agent_type":"general-purpose","name":"json-creator"}` {
+		t.Errorf("tool_input: got %s", event.ToolInput)
 	}
 }
 

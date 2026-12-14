@@ -289,7 +289,7 @@ Real-time capture of AI agent activity via provider-specific hooks.
 
 ### How it works
 
-When `semantica enable` detects an AI provider, it installs hooks in the provider's configuration file. These hooks are wrapped with a shell guard that silently no-ops when `semantica` is not on PATH, so teammates who clone the repo without Semantica installed see no errors.
+`semantica install` adds hooks to the user-level config of each supported agent it finds (Claude Code, Codex, GitHub Copilot CLI); `semantica enable` adds Cursor hooks to the repository. These hooks are wrapped with a shell guard that silently no-ops when `semantica` is not on PATH, and they record nothing for sessions outside enabled repositories. See [providers](providers.md) for file locations.
 
 The capture lifecycle follows this pattern:
 

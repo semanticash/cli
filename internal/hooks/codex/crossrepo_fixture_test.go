@@ -15,7 +15,6 @@ import (
 func TestCrossRepoFixture_ObservedShape(t *testing.T) {
 	p := &Provider{}
 	for _, tc := range []struct{ name, capture, file string }{
-		{"pre", "pre-tool-use", "testdata/crossrepo/pre-tool-use.json"},
 		{"post", "post-tool-use", "testdata/crossrepo/post-tool-use.json"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

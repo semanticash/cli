@@ -20,7 +20,8 @@ func (p *Provider) BuildHookEvents(ctx context.Context, event *hooks.Event, bs a
 		return buildPromptEvent(ctx, event, bs)
 	case hooks.ToolStepCompleted:
 		return buildStepEvent(ctx, event, bs)
-	case hooks.SubagentPromptSubmitted:
+	case hooks.SubagentCompleted:
+		// PostToolUse[Agent] carries the delegated prompt in tool_input.
 		return buildSubagentPromptEvent(ctx, event, bs)
 	default:
 		return nil, nil
@@ -208,7 +209,7 @@ func buildBashEvent(ctx context.Context, event *hooks.Event, bs api.BlobPutter) 
 }
 
 // buildSubagentPromptEvent creates a subagent prompt event from
-// PreToolUse[Agent]. A missing or empty prompt is a no-op, matching
+// PostToolUse[Agent]. A missing or empty prompt is a no-op, matching
 // the rule for top-level prompts.
 func buildSubagentPromptEvent(ctx context.Context, event *hooks.Event, bs api.BlobPutter) ([]broker.RawEvent, error) {
 	var inp struct {

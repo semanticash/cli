@@ -33,6 +33,8 @@ func initGitRepo(t *testing.T) string {
 	// ~/.claude/, ~/.cursor/, ~/.copilot/ directories (which is slow).
 	t.Setenv("HOME", dir)
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(dir, ".claude-config"))
+	t.Setenv("CODEX_HOME", filepath.Join(dir, ".codex-home"))
+	t.Setenv("COPILOT_HOME", filepath.Join(dir, ".copilot-home"))
 	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(dir, ".gitconfig-global"))
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 
@@ -642,8 +644,8 @@ func TestEnable_ExcludeIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if count := strings.Count(string(data), ".claude/settings.local.json"); count != 1 {
-		t.Errorf(".claude/settings.local.json appears %d times in info/exclude, want 1:\n%s", count, data)
+	if count := strings.Count(string(data), ".cursor/hooks.json"); count != 1 {
+		t.Errorf(".cursor/hooks.json appears %d times in info/exclude, want 1:\n%s", count, data)
 	}
 }
 
@@ -757,13 +759,13 @@ func TestEnable_UnknownProviderName_ErrorsLoudly(t *testing.T) {
 	if !strings.Contains(err.Error(), "calude-code") {
 		t.Errorf("error should name the unknown provider; got %v", err)
 	}
-	if !strings.Contains(err.Error(), "claude-code") {
-		t.Errorf("error should list claude-code among valid providers; got %v", err)
+	if !strings.Contains(err.Error(), "cursor") {
+		t.Errorf("error should list cursor among valid providers; got %v", err)
 	}
 
 	// Mixed valid + invalid: same error class so the user does
 	// not get a partial install masquerading as success.
-	_, err = svc.Enable(ctx, EnableOptions{Providers: []string{"claude-code", "calude-code"}})
+	_, err = svc.Enable(ctx, EnableOptions{Providers: []string{"cursor", "calude-code"}})
 	if err == nil {
 		t.Fatal("expected error for mixed valid/invalid provider list; got nil")
 	}

@@ -1,7 +1,7 @@
 // Package codex provides hook-based capture for OpenAI Codex sessions.
 //
-// Hooks are configured in <repo>/.codex/hooks.json. Codex surfaces that do
-// not emit project hooks are outside this provider's capture path.
+// Hooks are configured in $CODEX_HOME/hooks.json (default ~/.codex). Codex
+// surfaces that do not run user hooks are outside this provider's capture path.
 package codex
 
 import (
@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -40,12 +39,10 @@ func (p *Provider) IsAvailable() bool {
 	if util.ResolveExecutable([]string{"codex"}) != "" {
 		return true
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return false
-	}
-	if _, err := os.Stat(filepath.Join(home, ".codex")); err == nil {
-		return true
+	if dir, err := codexHomeDir(); err == nil {
+		if _, err := os.Stat(dir); err == nil {
+			return true
+		}
 	}
 	if _, err := os.Stat("/Applications/Codex.app"); err == nil {
 		return true
@@ -58,7 +55,6 @@ func (p *Provider) IsAvailable() bool {
 // Hook event mapping:
 //   - session_start      -> SessionOpened (lifecycle no-op in the dispatcher)
 //   - user_prompt_submit -> PromptSubmitted
-//   - pre_tool_use       -> ToolStepStarted (Bash only; pre-execution snapshot)
 //   - post_tool_use      -> ToolStepCompleted
 //   - stop               -> AgentCompleted
 //
@@ -96,11 +92,6 @@ func (p *Provider) ParseHookEvent(ctx context.Context, hookName string, stdin io
 		event.Type = hooks.SessionOpened
 	case "user-prompt-submit":
 		event.Type = hooks.PromptSubmitted
-	case "pre-tool-use":
-		if payload.ToolName != "Bash" {
-			return nil, nil
-		}
-		event.Type = hooks.ToolStepStarted
 	case "post-tool-use":
 		// Ignore tools without a supported evidence shape.
 		if !isCapturableTool(payload.ToolName) {
@@ -306,18 +297,4 @@ func (p *Provider) TranscriptOffset(ctx context.Context, transcriptRef string) (
 // ReadFromOffset is a no-op because this provider relies on hook payloads.
 func (p *Provider) ReadFromOffset(ctx context.Context, transcriptRef string, offset int, bs api.BlobPutter) ([]broker.RawEvent, int, error) {
 	return nil, offset, nil
-}
-
-// payloadCwd is the hook payload subset used by capture preflight.
-type payloadCwd struct {
-	Cwd string `json:"cwd"`
-}
-
-// peekCwd returns the hook working directory, or empty for invalid input.
-func peekCwd(raw []byte) string {
-	var p payloadCwd
-	if err := json.Unmarshal(raw, &p); err != nil {
-		return ""
-	}
-	return p.Cwd
 }

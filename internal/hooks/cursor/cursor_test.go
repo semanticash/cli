@@ -13,6 +13,35 @@ import (
 	"github.com/semanticash/cli/internal/hooks"
 )
 
+// TestMain sets a stable home so fixture transcripts sit under ~/.cursor.
+func TestMain(m *testing.M) {
+	_ = os.Setenv("HOME", "/cursor-home")
+	os.Exit(m.Run())
+}
+
+// Another agent running imported Cursor hooks sends its own transcript
+// path; that session is not recorded under Cursor.
+func TestParseHookEvent_RejectsForeignTranscript(t *testing.T) {
+	p := &Provider{}
+	for _, tr := range []string{
+		"/cursor-home/.grok/sessions/s1/transcript.jsonl",
+		"/cursor-home/.claude/projects/p/s1.jsonl",
+		"/cursor-home/.cursor-other/t.jsonl",
+	} {
+		input := `{"conversation_id":"c1","transcript_path":"` + tr + `","prompt":"hi"}`
+		ev, err := p.ParseHookEvent(context.Background(), "before-submit-prompt", strings.NewReader(input))
+		if err != nil || ev != nil {
+			t.Errorf("%s: event = %+v, err = %v; want nothing", tr, ev, err)
+		}
+	}
+	// Without a transcript path the payload is still Cursor's.
+	ev, err := p.ParseHookEvent(context.Background(), "before-submit-prompt",
+		strings.NewReader(`{"conversation_id":"c1","prompt":"hi"}`))
+	if err != nil || ev == nil {
+		t.Errorf("no transcript path: event = %v, err = %v", ev, err)
+	}
+}
+
 func TestInstallHooks_CreatesFile(t *testing.T) {
 	dir := t.TempDir()
 
@@ -300,7 +329,7 @@ func TestHookBinary(t *testing.T) {
 
 func TestParseHookEvent_BeforeSubmitPrompt(t *testing.T) {
 	p := &Provider{}
-	input := `{"conversation_id":"conv-123","transcript_path":"/path/to/transcript.jsonl","prompt":"create a file"}`
+	input := `{"conversation_id":"conv-123","transcript_path":"/cursor-home/.cursor/projects/p/transcript.jsonl","prompt":"create a file"}`
 
 	event, err := p.ParseHookEvent(context.Background(), "before-submit-prompt", strings.NewReader(input))
 	if err != nil {
@@ -315,7 +344,7 @@ func TestParseHookEvent_BeforeSubmitPrompt(t *testing.T) {
 	if event.Prompt != "create a file" {
 		t.Errorf("prompt: got %q", event.Prompt)
 	}
-	if event.TranscriptRef != "/path/to/transcript.jsonl" {
+	if event.TranscriptRef != "/cursor-home/.cursor/projects/p/transcript.jsonl" {
 		t.Errorf("transcript_ref: got %q", event.TranscriptRef)
 	}
 }
@@ -368,7 +397,7 @@ func TestParseHookEvent_Stop(t *testing.T) {
 	p := &Provider{}
 	input := `{
 		"conversation_id":"conv-123",
-		"transcript_path":"/path/to/transcript.jsonl",
+		"transcript_path":"/cursor-home/.cursor/projects/p/transcript.jsonl",
 		"model":"cursor-grok-4.6-high-fast",
 		"model_id":"grok-4.6",
 		"input_tokens":1000,
@@ -474,7 +503,7 @@ func TestParseHookEvent_AfterAgentResponse(t *testing.T) {
 
 func TestParseHookEvent_SubagentStop(t *testing.T) {
 	p := &Provider{}
-	input := `{"conversation_id":"conv-123","transcript_path":"/path/parent.jsonl","subagent_id":"call_123\nctx_456","subagent_type":"general-purpose","status":"completed"}`
+	input := `{"conversation_id":"conv-123","transcript_path":"/cursor-home/.cursor/projects/p/parent.jsonl","subagent_id":"call_123\nctx_456","subagent_type":"general-purpose","status":"completed"}`
 
 	event, err := p.ParseHookEvent(context.Background(), "subagent-stop", strings.NewReader(input))
 	if err != nil {
@@ -550,7 +579,7 @@ func TestParseHookEvent_PostToolUseShell(t *testing.T) {
 	p := &Provider{}
 	input := `{
 		"conversation_id":"conv-123",
-		"transcript_path":"/path/to/transcript.jsonl",
+		"transcript_path":"/cursor-home/.cursor/projects/p/transcript.jsonl",
 		"tool_name":"Shell",
 		"tool_use_id":"call_123\nctx_456",
 		"tool_input":{"command":"cat file.txt","cwd":"/repo","timeout":30000},
@@ -583,7 +612,7 @@ func TestParseHookEvent_PreToolUseAgent(t *testing.T) {
 	p := &Provider{}
 	input := `{
 		"conversation_id":"conv-123",
-		"transcript_path":"/path/to/transcript.jsonl",
+		"transcript_path":"/cursor-home/.cursor/projects/p/transcript.jsonl",
 		"tool_name":"Agent",
 		"tool_use_id":"agent_123\nctx_456",
 		"tool_input":{"prompt":"Review the code"},

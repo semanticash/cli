@@ -8,9 +8,7 @@ import (
 
 func TestProviderGitignorePathsMatchProductionProviderNames(t *testing.T) {
 	expected := map[string]string{
-		"claude-code": ".claude/settings.local.json",
-		"cursor":      ".cursor/hooks.json",
-		"copilot":     ".github/hooks/semantica.json",
+		"cursor": ".cursor/hooks.json",
 	}
 
 	registry := providers.NewHookRegistry()

@@ -7,7 +7,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -20,7 +19,7 @@ import (
 	agentcopilot "github.com/semanticash/cli/internal/agents/copilot"
 	"github.com/semanticash/cli/internal/broker"
 	"github.com/semanticash/cli/internal/hooks"
-	"github.com/semanticash/cli/internal/platform"
+	"github.com/semanticash/cli/internal/hooks/hookconfig"
 )
 
 const providerName = "copilot"
@@ -36,182 +35,96 @@ func (p *Provider) Name() string        { return providerName }
 func (p *Provider) DisplayName() string { return "GitHub Copilot" }
 
 func (p *Provider) IsAvailable() bool {
-	home, err := os.UserHomeDir()
+	dir, err := copilotHome()
 	if err != nil {
 		return false
 	}
-	if _, err := os.Stat(filepath.Join(home, ".copilot")); err == nil {
-		return true
+	_, err = os.Stat(dir)
+	return err == nil
+}
+
+// copilotHome returns $COPILOT_HOME or ~/.copilot.
+func copilotHome() (string, error) {
+	if dir := os.Getenv("COPILOT_HOME"); dir != "" {
+		return dir, nil
 	}
-	return false
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("resolve home directory: %w", err)
+	}
+	return filepath.Join(home, ".copilot"), nil
 }
 
 const semanticaMarker = "semantica capture copilot"
 
-// copilotHooksFile represents the .github/hooks/semantica.json structure.
-type copilotHooksFile struct {
-	Version int                         `json:"version"`
-	Hooks   map[string][]copilotHookDef `json:"hooks"`
+// hookLayout is Copilot CLI's hooks file layout.
+var hookLayout = hookconfig.Layout{CommandKey: "bash", TimeoutKey: "timeoutSec", Version: 1}
+
+// userHooks are the hooks in Semantica's own file under $COPILOT_HOME/hooks.
+// None runs before a tool: Copilot blocks a tool call when preToolUse fails.
+func userHooks() []hookconfig.Hook {
+	def := func(event, name string) hookconfig.Hook {
+		return hookconfig.Hook{
+			Event:   event,
+			Command: hooks.GuardedCommand(hooks.ManagedCommand, "capture copilot "+name),
+			Timeout: hooks.UserHookTimeout,
+		}
+	}
+	return []hookconfig.Hook{
+		def("userPromptSubmitted", "user-prompt-submitted"),
+		def("postToolUse", "post-tool-use"),
+		def("agentStop", "agent-stop"),
+		def("sessionStart", "session-start"),
+		def("sessionEnd", "session-end"),
+		def("subagentStop", "subagent-stop"),
+	}
 }
 
-type copilotHookDef struct {
-	Type string `json:"type"`
-	Bash string `json:"bash"`
-}
-
-func (p *Provider) InstallHooks(ctx context.Context, repoRoot string, binaryPath string) (int, error) {
-	hooksPath := filepath.Join(repoRoot, ".github", "hooks", "semantica.json")
-	if err := os.MkdirAll(filepath.Dir(hooksPath), 0o755); err != nil {
-		return 0, fmt.Errorf("mkdir .github/hooks: %w", err)
-	}
-
-	bin := binaryPath
-	if bin == "" {
-		bin = "semantica"
-	}
-
-	hookDefs := []struct {
-		hookPoint string
-		command   string
-	}{
-		{"userPromptSubmitted", hooks.GuardedCommand(bin, "capture copilot user-prompt-submitted")},
-		{"preToolUse", hooks.GuardedCommand(bin, "capture copilot pre-tool-use")},
-		{"postToolUse", hooks.GuardedCommand(bin, "capture copilot post-tool-use")},
-		{"agentStop", hooks.GuardedCommand(bin, "capture copilot agent-stop")},
-		{"sessionStart", hooks.GuardedCommand(bin, "capture copilot session-start")},
-		{"sessionEnd", hooks.GuardedCommand(bin, "capture copilot session-end")},
-		{"subagentStop", hooks.GuardedCommand(bin, "capture copilot subagent-stop")},
-	}
-
-	// Serialize the complete hooks merge.
-	count := 0
-	err := platform.UpdateFileLocked(ctx, hooksPath, 0o644, func(current []byte) ([]byte, error) {
-		count = 0
-		var cfg copilotHooksFile
-		if len(current) > 0 {
-			if err := json.Unmarshal(current, &cfg); err != nil {
-				return nil, fmt.Errorf("parse existing %s: %w", hooksPath, err)
-			}
-		}
-		if cfg.Hooks == nil {
-			cfg.Hooks = make(map[string][]copilotHookDef)
-		}
-		cfg.Version = 1
-
-		for _, def := range hookDefs {
-			existing := cfg.Hooks[def.hookPoint]
-			found := false
-			for _, h := range existing {
-				if strings.Contains(h.Bash, semanticaMarker) {
-					found = true
-					break
-				}
-			}
-			if !found {
-				cfg.Hooks[def.hookPoint] = append(existing, copilotHookDef{
-					Type: "command",
-					Bash: def.command,
-				})
-			}
-			count++
-		}
-
-		out, err := hooks.MarshalSettingsJSON(cfg)
-		if err != nil {
-			return nil, fmt.Errorf("marshal hooks config: %w", err)
-		}
-		return out, nil
-	})
-	if err != nil {
-		return 0, err
-	}
-	return count, nil
-}
-
-// UninstallHooks removes Semantica hooks while preserving unrelated entries.
-// It removes the file when no hooks remain; a missing file is not an error.
-func (p *Provider) UninstallHooks(ctx context.Context, repoRoot string) error {
-	hooksPath := filepath.Join(repoRoot, ".github", "hooks", "semantica.json")
-
-	// Use the lower-level lock because this transaction may delete the file.
-	err := platform.WithFileLock(ctx, hooksPath, func() error {
-		data, err := os.ReadFile(hooksPath)
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				return nil
-			}
-			return fmt.Errorf("read %s: %w", hooksPath, err)
-		}
-
-		var cfg copilotHooksFile
-		if err := json.Unmarshal(data, &cfg); err != nil {
-			return fmt.Errorf("parse %s: %w", hooksPath, err)
-		}
-
-		changed := false
-		for hookPoint, defs := range cfg.Hooks {
-			var kept []copilotHookDef
-			for _, h := range defs {
-				if strings.Contains(h.Bash, semanticaMarker) {
-					changed = true
-					continue
-				}
-				kept = append(kept, h)
-			}
-			if len(kept) > 0 {
-				cfg.Hooks[hookPoint] = kept
-			} else {
-				delete(cfg.Hooks, hookPoint)
-			}
-		}
-
-		// Remove an empty hooks file.
-		if len(cfg.Hooks) == 0 {
-			if err := os.Remove(hooksPath); err != nil && !errors.Is(err, os.ErrNotExist) {
-				return err
-			}
-			return nil
-		}
-		if !changed {
-			return nil
-		}
-
-		out, err := hooks.MarshalSettingsJSON(cfg)
-		if err != nil {
-			return fmt.Errorf("marshal hooks config: %w", err)
-		}
-		return platform.WriteFileAtomic(hooksPath, out, 0o644)
-	})
-	return err
-}
-
-func (p *Provider) AreHooksInstalled(ctx context.Context, repoRoot string) bool {
-	data, err := os.ReadFile(filepath.Join(repoRoot, ".github", "hooks", "semantica.json"))
-	if err != nil {
-		return false
-	}
-	return strings.Contains(string(data), semanticaMarker)
-}
-
-func (p *Provider) HookBinary(ctx context.Context, repoRoot string) (string, error) {
-	data, err := os.ReadFile(filepath.Join(repoRoot, ".github", "hooks", "semantica.json"))
+func userHooksPath() (string, error) {
+	dir, err := copilotHome()
 	if err != nil {
 		return "", err
 	}
-	var cfg copilotHooksFile
-	if err := json.Unmarshal(data, &cfg); err != nil {
-		return "", err
+	return filepath.Join(dir, "hooks", "semantica.json"), nil
+}
+
+// InstallUserHooks writes Semantica's hooks file under $COPILOT_HOME/hooks.
+func (p *Provider) InstallUserHooks(ctx context.Context) (hooks.UserHookChange, error) {
+	path, err := userHooksPath()
+	if err != nil {
+		return hooks.UserHookChange{}, err
 	}
-	for _, defs := range cfg.Hooks {
-		for _, h := range defs {
-			if strings.Contains(h.Bash, semanticaMarker) {
-				if bin := hooks.ExtractBinary(h.Bash); bin != "" {
-					return bin, nil
-				}
-			}
-		}
+	return hookconfig.Install(ctx, path, hookLayout, semanticaMarker, userHooks())
+}
+
+// UninstallUserHooks removes Semantica's hooks file.
+func (p *Provider) UninstallUserHooks(ctx context.Context) (hooks.UserHookChange, error) {
+	path, err := userHooksPath()
+	if err != nil {
+		return hooks.UserHookChange{}, err
 	}
-	return "", fmt.Errorf("no semantica hook found")
+	return hookconfig.Uninstall(ctx, path, hookLayout, semanticaMarker)
+}
+
+// UserHookStatus reports whether Semantica's hooks file is current.
+func (p *Provider) UserHookStatus(ctx context.Context) hooks.UserHookStatus {
+	path, err := userHooksPath()
+	if err != nil {
+		return hooks.UserHookStatus{State: hooks.UserHooksError, Detail: err.Error()}
+	}
+	state, err := hookconfig.Status(path, hookLayout, semanticaMarker, userHooks())
+	return hooks.UserHookStatusFor(path, state, err)
+}
+
+// RemoveRepoHooks removes the hooks file earlier versions wrote into the
+// repository's .github/hooks.
+func (p *Provider) RemoveRepoHooks(ctx context.Context, repoRoot string) (bool, error) {
+	path := filepath.Join(repoRoot, ".github", "hooks", "semantica.json")
+	if user, err := userHooksPath(); err == nil && hookconfig.SamePath(path, user) {
+		return false, nil
+	}
+	ch, err := hookconfig.Prune(ctx, path, hookLayout, semanticaMarker)
+	return ch.Changed, err
 }
 
 type stdinPayload struct {
@@ -223,26 +136,19 @@ type stdinPayload struct {
 	ToolName       string          `json:"toolName,omitempty"`
 	ToolArgs       json.RawMessage `json:"toolArgs,omitempty"`
 	ToolResult     json.RawMessage `json:"toolResult,omitempty"`
-	ToolCalls      []stdinToolCall `json:"toolCalls,omitempty"`
-}
-
-type stdinToolCall struct {
-	ID   string          `json:"id,omitempty"`
-	Name string          `json:"name,omitempty"`
-	Args json.RawMessage `json:"args,omitempty"`
 }
 
 // deriveTranscriptPath computes the transcript path from a session ID.
-// Copilot CLI stores transcripts at ~/.copilot/session-state/<sessionId>/events.jsonl.
+// Copilot CLI stores transcripts at $COPILOT_HOME/session-state/<sessionId>/events.jsonl.
 func deriveTranscriptPath(sessionID string) string {
 	if sessionID == "" {
 		return ""
 	}
-	home, err := os.UserHomeDir()
+	dir, err := copilotHome()
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(home, ".copilot", "session-state", sessionID, "events.jsonl")
+	return filepath.Join(dir, "session-state", sessionID, "events.jsonl")
 }
 
 func (p stdinPayload) transcriptRef() string {
@@ -277,33 +183,21 @@ func (p *Provider) ParseHookEvent(ctx context.Context, hookName string, stdin io
 	case "user-prompt-submitted":
 		event.Type = hooks.PromptSubmitted
 		event.TranscriptRef = payload.transcriptRef()
-	case "pre-tool-use":
-		taskCall := findCopilotToolCall(payload.ToolCalls, "task")
-		if taskCall == nil {
-			return nil, nil
-		}
-		event.Type = hooks.SubagentPromptSubmitted
-		event.TranscriptRef = payload.transcriptRef()
-		event.ToolName = "Agent"
-		event.ToolUseID = strings.TrimSpace(taskCall.ID)
-		if event.ToolUseID == "" {
-			event.ToolUseID = syntheticCopilotToolUseID(payload.SessionID, payload.Timestamp, taskCall.Name, taskCall.Args)
-		}
-		event.ToolInput = normalizeEmbeddedJSON(taskCall.Args)
 	case "post-tool-use":
 		toolName := normalizeCopilotToolName(payload.ToolName)
 		if toolName == "" {
-			return nil, nil
-		}
-		// task post-tool-use is only the dispatch acknowledgement.
-		// subagent-stop is the completion boundary.
-		if toolName == "Agent" {
 			return nil, nil
 		}
 		event.TranscriptRef = payload.transcriptRef()
 		event.ToolName = toolName
 		event.ToolUseID = syntheticCopilotToolUseID(payload.SessionID, payload.Timestamp, payload.ToolName, payload.ToolArgs)
 		event.ToolInput = normalizeEmbeddedJSON(payload.ToolArgs)
+		// task carries the delegated prompt; subagent-stop is the
+		// completion boundary.
+		if toolName == "Agent" {
+			event.Type = hooks.SubagentPromptSubmitted
+			return event, nil
+		}
 		event.ToolResponse = normalizeEmbeddedJSON(payload.ToolResult)
 		event.Type = hooks.ToolStepCompleted
 	case "agent-stop":
@@ -384,16 +278,6 @@ func syntheticCopilotToolUseID(sessionID string, ts int64, toolName string, tool
 	_, _ = fmt.Fprintf(hh, ":%d:%s:", ts, strings.TrimSpace(toolName))
 	hh.Write(bytes.TrimSpace(normalizeEmbeddedJSON(toolArgs)))
 	return "copilot-step-" + hex.EncodeToString(hh.Sum(nil))[:16]
-}
-
-func findCopilotToolCall(toolCalls []stdinToolCall, want string) *stdinToolCall {
-	want = strings.TrimSpace(strings.ToLower(want))
-	for i := range toolCalls {
-		if strings.TrimSpace(strings.ToLower(toolCalls[i].Name)) == want {
-			return &toolCalls[i]
-		}
-	}
-	return nil
 }
 
 // OffsetReadsAuthoritative reports whether offset-based reads are exact.

@@ -14,8 +14,8 @@ const (
 	SubagentSpawned
 	SubagentCompleted
 	ToolStepCompleted       // state-changing PostToolUse (Write, Edit, Bash)
-	SubagentPromptSubmitted // PreToolUse[Agent] prompt event
-	ToolStepStarted         // PreToolUse for tools with paired window capture (Bash)
+	SubagentPromptSubmitted // delegated subagent prompt
+	ToolStepStarted         // pre-tool hook for tools with paired window capture (Bash)
 	AgentResponseCaptured   // final visible assistant response delivered by a hook
 )
 

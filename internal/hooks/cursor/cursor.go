@@ -264,6 +264,10 @@ func (p *Provider) ParseHookEvent(ctx context.Context, hookName string, stdin io
 	if err := json.Unmarshal(data, &payload); err != nil {
 		return nil, fmt.Errorf("parse stdin JSON: %w", err)
 	}
+	// Other agents run imported Cursor hooks; their sessions are not Cursor's.
+	if payload.TranscriptPath != "" && !ownsTranscript(payload.TranscriptPath) {
+		return nil, nil
+	}
 
 	transcriptRef := resolveTranscriptRef(payload)
 	cwd := payload.CWD
@@ -420,6 +424,21 @@ func commandCWD(toolInput json.RawMessage, sessionCWD string) string {
 		return filepath.Clean(filepath.Join(sessionCWD, raw))
 	}
 	return ""
+}
+
+// ownsTranscript reports whether transcriptPath is under ~/.cursor, where
+// Cursor and cursor-agent keep their transcripts.
+func ownsTranscript(transcriptPath string) bool {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return false
+	}
+	rel, err := filepath.Rel(filepath.Join(home, ".cursor"), filepath.Clean(transcriptPath))
+	if err != nil {
+		return false
+	}
+	rel = filepath.ToSlash(rel)
+	return rel != "." && rel != ".." && !strings.HasPrefix(rel, "../")
 }
 
 func resolveTranscriptRef(payload stdinPayload) string {

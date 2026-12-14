@@ -18,7 +18,18 @@ Full command reference for the Semantica CLI. For an overview and quick start, s
 
 ### `semantica install`
 
-Sets up Semantica's `prepare-commit-msg` and `post-commit` Git hooks once for the machine, in the global git config (`hook.semantica-*` entries; `core.hooksPath` is never changed). The hooks do nothing in repositories that are not enabled. Needs Git 2.54 or later; with older Git, Semantica adds the hooks to each enabled repository on its first capture instead. Running `install` again with Git 2.54 or later removes those per-repository hooks.
+Sets up Semantica's hooks once for the machine.
+
+- **Git hooks**: `prepare-commit-msg` and `post-commit` in the global git config (`hook.semantica-*` entries; `core.hooksPath` is never changed). Needs Git 2.54 or later; with older Git, Semantica adds the hooks to each enabled repository on its first capture instead. Running `install` again with Git 2.54 or later removes those per-repository hooks.
+- **Agent hooks**: capture hooks in the user-level config of each supported agent found on the machine. Other hooks in those files are kept, and a changed file is first copied to `<file>.semantica-backup`. Running `install` again changes nothing when the hooks are current. It also removes the agent hooks earlier Semantica versions wrote into enabled repositories, since agents run user and repository hooks side by side.
+
+| Agent | File | Relocated by |
+|-------|------|--------------|
+| Claude Code | `~/.claude/settings.json` | `CLAUDE_CONFIG_DIR` |
+| Codex | `~/.codex/hooks.json` | `CODEX_HOME` |
+| GitHub Copilot CLI | `~/.copilot/hooks/semantica.json` | `COPILOT_HOME` |
+
+Hook commands call `semantica` from `PATH`, so they stay the same across upgrades. All hooks do nothing in repositories that are not enabled. Codex asks you to approve new hooks: run `/hooks` in the Codex CLI (or Settings > Hooks in the desktop app) once after `install`. Cursor hooks are set up per repository by `semantica enable`.
 
 ```bash
 semantica install
@@ -27,7 +38,7 @@ semantica install --json
 
 ### `semantica uninstall`
 
-Removes the global git hook entries and the per-repository hooks Semantica added, restoring any hook of your own they wrapped. Enabled repositories stay enabled.
+Removes the global git hook entries, the per-repository git hooks Semantica added (restoring any hook of your own they wrapped), and Semantica's entries from each agent's user-level config. Enabled repositories stay enabled.
 
 ```bash
 semantica uninstall
@@ -35,19 +46,18 @@ semantica uninstall
 
 ### `semantica enable`
 
-Initializes Semantica in the current repo and adds it to the list of recorded repositories. Creates the `.semantica/` directory (which ignores itself), installs agent hooks, and creates a baseline lineage record. It writes no Git hook files and does not edit `.gitignore`; agent config files it creates are listed in the repository's `info/exclude`.
+Initializes Semantica in the current repo and adds it to the list of recorded repositories. Creates the `.semantica/` directory (which ignores itself) and a baseline lineage record. It writes no Git hook files, does not edit `.gitignore`, and writes no Claude Code, Codex or Copilot config into the repository: those hooks come from `semantica install`. Cursor hooks are still installed per repository in `.cursor/hooks.json`, which is listed in the repository's `info/exclude`.
 
 ```bash
-semantica enable                             # First-time setup (interactive provider selection)
-semantica enable --force                     # Re-detect providers and reinstall agent hooks
-semantica enable --providers claude-code     # Non-interactive: specify providers directly
-semantica enable --providers cursor,copilot  # Install Cursor and Copilot hooks only
+semantica enable                             # First-time setup
+semantica enable --force                     # Reinitialize and reinstall Cursor hooks
+semantica enable --providers cursor          # Non-interactive: specify per-repository agents
 ```
 
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--force` | `false` | Reinitialize Semantica state if already enabled |
-| `--providers` | | Agents to install hooks for (e.g. `claude-code,cursor,copilot`) |
+| `--providers` | | Per-repository agents to install hooks for (`cursor`) |
 | `--json` | `false` | Output as JSON |
 
 ### `semantica disable`
@@ -67,7 +77,7 @@ semantica disable --json
 
 ### `semantica status`
 
-Shows an overview of AI activity in the repository - enabled state, authentication, workspace tier, repo connection state, endpoint, settings, last lineage record, recent sessions, AI attribution trend, broker status, and update availability.
+Shows an overview of AI activity in the repository - enabled state, authentication, workspace tier, repo connection state, endpoint, settings, git and agent hooks, last lineage record, recent sessions, AI attribution trend, broker status, and update availability. `semantica doctor` reports the same agent hook states with a fix for each.
 
 ```bash
 semantica status
@@ -260,9 +270,9 @@ semantica transcripts abc123 --session      # Force resolution as session
 
 ### `semantica agents`
 
-Manage AI agent hooks. Shows detected agents and allows toggling which ones have hooks installed.
+Manage AI agent hooks. Shows each agent's hooks: installed for this user, missing (run `semantica install`), turned off by the agent's own settings (Claude Code `disableAllHooks` or `allowManagedHooksOnly`, Codex `[features] hooks = false`), or installed in this repository (Cursor).
 
-In interactive mode (TTY), presents a multi-select picker. In non-interactive mode, prints a status table.
+In interactive mode (TTY), presents a multi-select picker for per-repository agents. In non-interactive mode, prints a status table.
 
 Aliases: `agent`
 

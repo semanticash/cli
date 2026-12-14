@@ -9,6 +9,8 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/semanticash/cli/internal/auth"
 	"github.com/semanticash/cli/internal/broker"
+	"github.com/semanticash/cli/internal/hooks"
+	"github.com/semanticash/cli/internal/providers"
 	"github.com/semanticash/cli/internal/service"
 	"github.com/semanticash/cli/internal/util"
 	"github.com/semanticash/cli/internal/version"
@@ -26,6 +28,7 @@ func NewStatusCmd(rootOpts *RootOptions) *cobra.Command {
 			svc := service.NewStatusService()
 			res, err := svc.Status(cmd.Context(), service.StatusInput{
 				RepoPath: rootOpts.RepoPath,
+				Registry: providers.NewHookRegistry(),
 			})
 			if err != nil {
 				return err
@@ -247,6 +250,34 @@ func auditReadinessValue(res *service.StatusResult) string {
 	return "no"
 }
 
+// agentHooksValue summarizes each found agent's user-level hooks.
+func agentHooksValue(agents []service.AgentHookResult) string {
+	var parts []string
+	for _, a := range agents {
+		if !a.Found && a.Status.State == hooks.UserHooksMissing {
+			continue
+		}
+		var s string
+		switch a.Status.State {
+		case hooks.UserHooksInstalled:
+			s = "installed"
+			if a.Status.Detail != "" {
+				s += " (" + a.Status.Detail + ")"
+			}
+		case hooks.UserHooksMissing:
+			s = "missing (run `semantica install`)"
+		case hooks.UserHooksOutdated:
+			s = "out of date (run `semantica install`)"
+		case hooks.UserHooksDisabled:
+			s = "turned off by the agent (" + a.Status.Detail + ")"
+		default:
+			s = "unreadable (" + a.Status.Detail + ")"
+		}
+		parts = append(parts, a.DisplayName+": "+s)
+	}
+	return strings.Join(parts, "; ")
+}
+
 func statusSettingsFields(res *service.StatusResult) []statusField {
 	fields := make([]statusField, 0, 4)
 	if res.RepoProvider != "unknown" {
@@ -256,6 +287,9 @@ func statusSettingsFields(res *service.StatusResult) []statusField {
 	fields = append(fields, statusField{Label: "Git Trailers", Value: enabledValue(res.GitTrailers)})
 	if res.GitHooks != "" {
 		fields = append(fields, statusField{Label: "Git Hooks", Value: res.GitHooks})
+	}
+	if v := agentHooksValue(res.AgentHooks); v != "" {
+		fields = append(fields, statusField{Label: "Agent Hooks", Value: v})
 	}
 	if len(res.Providers) > 0 {
 		fields = append(fields, statusField{Label: "Agents", Value: strings.Join(res.Providers, ", ")})

@@ -68,9 +68,10 @@ func (s *DisableService) Disable(ctx context.Context, repoPath string) (*Disable
 		return nil, fmt.Errorf("write settings.json: %w", err)
 	}
 
-	// Uninstall repo-local provider hooks for this repo.
-	for _, p := range s.registry.List() {
-		if err := p.UninstallHooks(ctx, AgentConfigRoot(repo)); err != nil {
+	// Uninstall per-repository provider hooks for this repo. User-level
+	// hooks stay: they serve every listed repository.
+	for _, p := range repoHookProviders(s.registry) {
+		if err := p.(hooks.RepoHookInstaller).UninstallHooks(ctx, AgentConfigRoot(repo)); err != nil {
 			fmt.Fprintf(os.Stderr, "semantica: warning: uninstall %s hooks: %v\n", p.Name(), err)
 		}
 	}

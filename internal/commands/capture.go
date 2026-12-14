@@ -70,10 +70,9 @@ func NewCaptureCmd() *cobra.Command {
 				return nil
 			}
 
-			// Read stdin once so providers implementing CwdGatedProvider
-			// can inspect the payload before any side effects, and so we
-			// can replay the same bytes into ParseHookEvent afterward.
-			// Bound the read so a hook runner that leaves stdin open
+			// Read stdin once so the relevance check can inspect the payload
+			// before any side effects, and so we can replay the same bytes
+			// into ParseHookEvent afterward. Bound the read so a hook runner that leaves stdin open
 			// cannot block capture indefinitely. Providers that need a
 			// payload will fail gracefully when the deadline elapses.
 			payload, timedOut, err := readHookPayload(os.Stdin, stdinReadDeadline)
@@ -85,25 +84,13 @@ func NewCaptureCmd() *cobra.Command {
 				logCaptureError(providerName, hookName, "complete hook payload not received before %s; continuing with empty hook payload", stdinReadDeadline)
 			}
 
-			// Store nothing for sessions that concern no listed repository.
-			// This runs before any event is built, so no payload reaches the
-			// shared blob store.
+			// User-level hooks fire in every session on the machine. Store
+			// nothing for sessions that concern no listed repository; this
+			// runs before any event is built, so no payload reaches the
+			// shared blob store and nothing is logged.
 			cwd, _ := os.Getwd()
 			if !broker.SessionTouchesListedRepo(providerName, payload, cwd, repos) {
 				return nil
-			}
-
-			// Optional cwd preflight. Used by providers whose hook
-			// configuration is user-global (and therefore fires on every
-			// session on the machine) to suppress side effects when the
-			// session originates from a repo that is not registered with
-			// Semantica. Suppression is silent: no parsing, no blob
-			// store, no broker writes, no hook-error entry.
-			if gated, ok := provider.(hooks.CwdGatedProvider); ok {
-				allow, gerr := gated.ShouldCapture(ctx, payload, repos)
-				if gerr != nil || !allow {
-					return nil
-				}
 			}
 
 			// Parse event from the buffered payload.

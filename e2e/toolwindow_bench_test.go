@@ -25,8 +25,8 @@ import (
 // record hook stages and export the slowest cycle, adding measurement overhead.
 func benchStageDiag() bool { return os.Getenv("SEMANTICA_BENCH_DIAG") != "" }
 
-// These benchmarks run real CLI pre- and post-Bash hooks in an isolated
-// repository. Each batch verifies workspace state, evidence links, pending
+// These benchmarks run real CLI pre- and post-Shell hooks (Cursor, the agent
+// with per-repository tool hooks) in an isolated repository. Each batch verifies workspace state, evidence links, pending
 // windows, and snapshot refs. Results use nearest-rank p50, p95, and max.
 //
 // Environment knobs:
@@ -104,7 +104,7 @@ func newBenchWorld(b testing.TB) *benchWorld {
 	}
 
 	// Suppress hooks while committing setup files to avoid worker contention.
-	w.run(semBinary, "enable", "--providers", "claude-code")
+	w.run(semBinary, "enable", "--providers", "cursor")
 	if benchStageDiag() {
 		_ = os.MkdirAll(filepath.Join(repo, ".semantica", "doctor"), 0o755)
 	}
@@ -116,19 +116,19 @@ func newBenchWorld(b testing.TB) *benchWorld {
 		b.Fatalf("fixture not clean after setup: %d dirty files", n)
 	}
 
-	// Store the fixture under Claude Code's configured projects directory.
-	transcriptDir := filepath.Join(home, ".claude", "projects", "bench")
+	// Store the fixture under ~/.cursor, where Cursor keeps transcripts.
+	transcriptDir := filepath.Join(home, ".cursor")
 	if err := os.MkdirAll(transcriptDir, 0o755); err != nil {
 		b.Fatal(err)
 	}
-	w.transcript = filepath.Join(transcriptDir, "transcript.jsonl")
+	w.transcript = filepath.Join(transcriptDir, "bench-transcript.jsonl")
 	if err := os.WriteFile(w.transcript, nil, 0o644); err != nil {
 		b.Fatal(err)
 	}
 	w.hookTimed("session-start", map[string]any{
-		"session_id": "bench-sess", "transcript_path": w.transcript, "cwd": repo})
-	w.hookTimed("user-prompt-submit", map[string]any{
-		"session_id": "bench-sess", "transcript_path": w.transcript, "cwd": repo,
+		"conversation_id": "bench-sess", "transcript_path": w.transcript, "cwd": repo})
+	w.hookTimed("before-submit-prompt", map[string]any{
+		"conversation_id": "bench-sess", "transcript_path": w.transcript, "cwd": repo,
 		"prompt": "bench"})
 	return w
 }
@@ -171,7 +171,7 @@ func (w *benchWorld) hookTimed(phase string, payload map[string]any) float64 {
 	if err != nil {
 		w.b.Fatal(err)
 	}
-	cmd := exec.Command(semBinary, "capture", "claude-code", phase)
+	cmd := exec.Command(semBinary, "capture", "cursor", phase)
 	cmd.Dir = w.repo
 	cmd.Env = w.env
 	cmd.Stdin = bytes.NewReader(raw)
@@ -199,18 +199,18 @@ func (w *benchWorld) cycle(i int) (pre, post float64) {
 	w.b.Helper()
 	tu := fmt.Sprintf("toolu_bench_%d_%d", os.Getpid(), i)
 	base := map[string]any{
-		"session_id":      "bench-sess",
+		"conversation_id": "bench-sess",
 		"transcript_path": w.transcript,
-		"cwd":             w.repo, "tool_name": "Bash", "tool_use_id": tu,
+		"cwd":             w.repo, "tool_name": "Shell", "tool_use_id": tu,
 		"tool_input": map[string]any{"command": "true"},
 	}
-	pre = w.hookTimed("pre-bash", base)
+	pre = w.hookTimed("pre-tool-use", base)
 	w.write(w.editFile, fmt.Sprintf("edited by cycle %d\n", i))
-	postPayload := map[string]any{"tool_response": map[string]any{"stdout": ""}}
+	postPayload := map[string]any{"tool_output": ""}
 	for k, v := range base {
 		postPayload[k] = v
 	}
-	post = w.hookTimed("post-bash", postPayload)
+	post = w.hookTimed("post-tool-use", postPayload)
 	w.gitIn("checkout", "--", w.editFile)
 	w.cycles++
 	return pre, post
@@ -453,15 +453,15 @@ func TestHookRecordMatchesExternalDuration(t *testing.T) {
 	// The recorded duration must include this pre-dispatch wait.
 	slowTU := "toolu_slow_stdin"
 	payload, err := json.Marshal(map[string]any{
-		"session_id":      "bench-sess",
+		"conversation_id": "bench-sess",
 		"transcript_path": w.transcript,
-		"cwd":             w.repo, "tool_name": "Bash", "tool_use_id": slowTU,
+		"cwd":             w.repo, "tool_name": "Shell", "tool_use_id": slowTU,
 		"tool_input": map[string]any{"command": "true"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	slow := exec.Command(semBinary, "capture", "claude-code", "pre-bash")
+	slow := exec.Command(semBinary, "capture", "cursor", "pre-tool-use")
 	slow.Dir = w.repo
 	slow.Env = w.env
 	stdin, err := slow.StdinPipe()

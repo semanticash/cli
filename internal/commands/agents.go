@@ -26,7 +26,9 @@ func NewAgentsCmd(rootOpts *RootOptions) *cobra.Command {
 		Use:     "agents",
 		Aliases: []string{"agent"},
 		Short:   "Manage AI agent hooks",
-		Long:    "Show detected agents and toggle which ones have hooks installed.",
+		Long: "Show detected agents and their hooks. Claude Code, Codex and GitHub Copilot CLI " +
+			"hooks are set up once per machine by `semantica install`; per-repository agents " +
+			"can be toggled here for the current repository.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 
@@ -48,22 +50,21 @@ func NewAgentsCmd(rootOpts *RootOptions) *cobra.Command {
 				return printAgentsTable(ctx, out, repoRoot, allProviders)
 			}
 
-			// Build options: only detected agents, pre-select installed ones.
+			// Only per-repository agents can be toggled; pre-select installed ones.
 			var detected []hooks.HookProvider
 			for _, p := range allProviders {
-				if p.IsAvailable() {
+				if _, ok := p.(hooks.RepoHookInstaller); ok && p.IsAvailable() {
 					detected = append(detected, p)
 				}
 			}
 
 			if len(detected) == 0 {
-				_, _ = fmt.Fprintln(out, "No supported AI coding agents detected on this machine.")
-				return nil
+				return printAgentsTable(ctx, out, repoRoot, allProviders)
 			}
 
 			options := make([]huh.Option[string], len(detected))
 			for i, p := range detected {
-				installed := p.AreHooksInstalled(ctx, repoRoot)
+				installed := p.(hooks.RepoHookInstaller).AreHooksInstalled(ctx, repoRoot)
 				options[i] = huh.NewOption(p.DisplayName(), p.Name()).Selected(installed)
 			}
 
@@ -113,17 +114,18 @@ func NewAgentsCmd(rootOpts *RootOptions) *cobra.Command {
 
 			var installed, removed []string
 			for _, p := range detected {
-				wasInstalled := p.AreHooksInstalled(ctx, repoRoot)
+				rp := p.(hooks.RepoHookInstaller)
+				wasInstalled := rp.AreHooksInstalled(ctx, repoRoot)
 				wantInstalled := selectedSet[p.Name()]
 
 				if wantInstalled && !wasInstalled {
-					if _, err := p.InstallHooks(ctx, repoRoot, hooks.ManagedCommand); err != nil {
+					if _, err := rp.InstallHooks(ctx, repoRoot, hooks.ManagedCommand); err != nil {
 						fmt.Fprintf(os.Stderr, "warning: install %s: %v\n", p.Name(), err)
 						continue
 					}
 					installed = append(installed, p.Name())
 				} else if !wantInstalled && wasInstalled {
-					if err := p.UninstallHooks(ctx, repoRoot); err != nil {
+					if err := rp.UninstallHooks(ctx, repoRoot); err != nil {
 						fmt.Fprintf(os.Stderr, "warning: uninstall %s: %v\n", p.Name(), err)
 						continue
 					}
@@ -182,17 +184,28 @@ type agentStatus struct {
 	Display   string `json:"display_name"`
 	Detected  bool   `json:"detected"`
 	Installed bool   `json:"installed"`
+	// Scope is "user" for hooks in the agent's user-level config, set up by
+	// `semantica install`, or "repository".
+	Scope string `json:"scope"`
+	// State and Detail describe user-level hooks.
+	State  hooks.UserHookState `json:"state,omitempty"`
+	Detail string              `json:"detail,omitempty"`
 }
 
 func collectStatuses(ctx context.Context, repoRoot string, providers []hooks.HookProvider) []agentStatus {
 	statuses := make([]agentStatus, len(providers))
 	for i, p := range providers {
-		statuses[i] = agentStatus{
-			Name:      p.Name(),
-			Display:   p.DisplayName(),
-			Detected:  p.IsAvailable(),
-			Installed: p.AreHooksInstalled(ctx, repoRoot),
+		s := agentStatus{Name: p.Name(), Display: p.DisplayName(), Detected: p.IsAvailable()}
+		switch v := p.(type) {
+		case hooks.UserHookInstaller:
+			st := v.UserHookStatus(ctx)
+			s.Scope, s.State, s.Detail = "user", st.State, st.Detail
+			s.Installed = st.State == hooks.UserHooksInstalled
+		case hooks.RepoHookInstaller:
+			s.Scope = "repository"
+			s.Installed = v.AreHooksInstalled(ctx, repoRoot)
 		}
+		statuses[i] = s
 	}
 	return statuses
 }
@@ -205,15 +218,39 @@ func printAgentsJSON(ctx context.Context, out io.Writer, repoRoot string, provid
 
 func printAgentsTable(ctx context.Context, out io.Writer, repoRoot string, providers []hooks.HookProvider) error {
 	for _, s := range collectStatuses(ctx, repoRoot, providers) {
-		status := "not detected"
-		if s.Installed {
-			status = "hooks installed"
-		} else if s.Detected {
-			status = "detected"
-		}
-		_, _ = fmt.Fprintf(out, "%-20s %s\n", s.Display, status)
+		_, _ = fmt.Fprintf(out, "%-20s %s\n", s.Display, agentStatusText(s))
 	}
 	return nil
+}
+
+// agentStatusText describes one agent's hooks for the status table.
+func agentStatusText(s agentStatus) string {
+	if s.Scope == "user" {
+		switch s.State {
+		case hooks.UserHooksInstalled:
+			if s.Detail != "" {
+				return "hooks installed for this user; " + s.Detail
+			}
+			return "hooks installed for this user"
+		case hooks.UserHooksDisabled:
+			return "hooks turned off: " + s.Detail
+		case hooks.UserHooksOutdated:
+			return "hooks out of date: run `semantica install`"
+		case hooks.UserHooksError:
+			return "cannot read hook config: " + s.Detail
+		}
+		if !s.Detected {
+			return "not detected"
+		}
+		return "hooks missing: run `semantica install`"
+	}
+	switch {
+	case s.Installed:
+		return "hooks installed in this repository"
+	case s.Detected:
+		return "detected"
+	}
+	return "not detected"
 }
 
 // --- helpers ---

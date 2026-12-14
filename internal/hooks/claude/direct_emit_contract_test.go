@@ -85,9 +85,9 @@ func TestDirectEmit_Contract(t *testing.T) {
 		},
 		{
 			Name:        "subagent_prompt",
-			Description: "PreToolUse[Agent] with a prompt",
+			Description: "PostToolUse[Agent] with a prompt",
 			Event: &hooks.Event{
-				Type:          hooks.SubagentPromptSubmitted,
+				Type:          hooks.SubagentCompleted,
 				SessionID:     "sess-claude-1",
 				TurnID:        "turn-1",
 				ToolUseID:     "toolu_agent_1",

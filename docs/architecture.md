@@ -51,7 +51,7 @@ The broker fans out by file ownership. A capture started from one enabled repo c
 
 ## Capture
 
-The `semantica capture` command is the primary ingestion path for AI agent activity. It is invoked by provider hooks (not by the user directly). Each provider registers hooks in its own configuration file (e.g., `.claude/settings.local.json`, `.cursor/hooks.json`) that call `semantica capture <provider> <hook-name>` with event metadata on stdin.
+The `semantica capture` command is the primary ingestion path for AI agent activity. It is invoked by provider hooks (not by the user directly). `semantica install` registers hooks in each agent's user-level configuration (`~/.claude/settings.json`, `~/.codex/hooks.json`, `~/.copilot/hooks/semantica.json`, honouring `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and `COPILOT_HOME`); Cursor hooks live in each repository's `.cursor/hooks.json`. Each hook calls `semantica capture <provider> <hook-name>` with event metadata on stdin. User-level hooks fire in every session on the machine, so capture first checks that the session concerns an enabled repository and otherwise exits without parsing or storing anything. A provider also drops payloads whose transcript is not its own, which covers agents that run another agent's hooks (Cursor runs the Claude Code user hooks). No user-level hook runs before a tool, capture never writes to stdout, and every hook exits 0.
 
 The capture command:
 
@@ -304,6 +304,8 @@ state after the Bash invocation terminates.
 An empty task inventory does not establish a previously launched task's terminal
 state. Missing inventory or terminal evidence remains unknown.
 
+Claude Code and Codex register no pre-tool hooks, so a shell command or subagent
+has no paired start; a turn that ran one reports tracked completion as unknown.
 Copilot CLI uses `userPromptSubmitted` and `agentStop` as turn boundaries. Its
 current adapter lacks paired shell-start and terminal IDs, so tracked
 completion remains unknown without sufficient execution evidence.
@@ -381,8 +383,9 @@ without rereading the workspace.
 Bounded maintenance defers during capture, removes stale unreferenced refs, and
 prunes expired objects without operating on the user repository.
 
-Claude Code, Codex, and Cursor shell hooks capture canonical deltas and link
-them to their tool events. Recovery runs during worker drains and with
+Cursor shell hooks capture canonical deltas and link them to their tool events.
+Claude Code and Codex register no pre-tool hook, so their shell commands open
+no snapshot window. Recovery runs during worker drains and with
 `semantica tidy --apply`. By default, v2 scoring verifies and aligns these
 deltas against committed lines; partial or ambiguous evidence remains
 file-level only.
