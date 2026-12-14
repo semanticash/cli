@@ -30,6 +30,8 @@ func NewRootCmd() *cobra.Command {
 	cmd.PersistentFlags().StringVar(&opts.RepoPath, "repo", "", "path to git repository (default: current directory)")
 
 	// Subcommands
+	cmd.AddCommand(NewInstallCmd())
+	cmd.AddCommand(NewUninstallCmd())
 	cmd.AddCommand(NewEnableCmd(opts))
 	cmd.AddCommand(NewDisableCmd(opts))
 	cmd.AddCommand(NewCheckpointCmd(opts))

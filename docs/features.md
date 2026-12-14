@@ -40,7 +40,7 @@ See the [Evidence Contract](evidence-contract.md) for evidence classes, strength
 
 ### Prerequisites
 
-- Semantica enabled in the repo
+- `semantica install` run on the machine, and Semantica enabled in the repo
 - At least one AI provider with hooks installed
 - Agent session activity that overlaps with the commit's time window
 

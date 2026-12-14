@@ -16,7 +16,7 @@ func TestRenderEnablePlain(t *testing.T) {
 		WorkspaceTierTitle: "Free",
 		UpdateAvailable:    true,
 		LatestVersion:      "v0.2.0",
-		HooksInstalled:     true,
+		GitHooks:           "global git config",
 		Providers:          []string{"claude-code", "cursor"},
 	}
 
@@ -27,7 +27,7 @@ func TestRenderEnablePlain(t *testing.T) {
 		"Repo: /tmp/repo",
 		"Store: /tmp/repo/.semantica",
 		"Workspace tier: Free",
-		"Hooks: pre-commit, post-commit, commit-msg installed",
+		"Git hooks: global git config",
 		"Agents: claude-code, cursor",
 		"Update available",
 		"Version: v0.2.0",
@@ -49,7 +49,7 @@ func TestRenderEnableCard(t *testing.T) {
 		WorkspaceTierTitle: "Free",
 		UpdateAvailable:    true,
 		LatestVersion:      "v0.2.0",
-		HooksInstalled:     true,
+		GitHooks:           "global git config",
 		Providers:          []string{"claude-code"},
 	}
 
@@ -59,7 +59,7 @@ func TestRenderEnableCard(t *testing.T) {
 		"Semantica",
 		"Code, with provenance.",
 		"Enabled in /tmp/repo",
-		"Hooks: pre-commit, post-commit, commit-msg installed",
+		"Git hooks: global git config",
 		"Workspace tier: Free",
 		"Agents: claude-code",
 		"Update available",

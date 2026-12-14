@@ -57,14 +57,14 @@ func TestCaptureCodexOffRepoIsSilent(t *testing.T) {
 	// correctly. The test must exercise a valid payload whose cwd is
 	// outside the enabled repo, not a malformed-payload denial.
 	payload, err := json.Marshal(map[string]any{
-		"session_id":       "off-repo-session",
-		"turn_id":          "off-repo-turn",
-		"transcript_path":  filepath.Join(offRepo, "transcript.jsonl"),
-		"cwd":              offRepo,
-		"hook_event_name":  "PostToolUse",
-		"model":            "gpt-5.4",
-		"permission_mode":  "default",
-		"tool_name":        "apply_patch",
+		"session_id":      "off-repo-session",
+		"turn_id":         "off-repo-turn",
+		"transcript_path": filepath.Join(offRepo, "transcript.jsonl"),
+		"cwd":             offRepo,
+		"hook_event_name": "PostToolUse",
+		"model":           "gpt-5.4",
+		"permission_mode": "default",
+		"tool_name":       "apply_patch",
 		"tool_input": map[string]string{
 			"command": "*** Begin Patch\n*** Add File: forbidden.go\n+package secret\n*** End Patch",
 		},

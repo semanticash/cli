@@ -32,6 +32,9 @@ func initGitRepo(t *testing.T) string {
 	// Isolate HOME so provider DetectAll calls don't scan real
 	// ~/.claude/, ~/.cursor/, ~/.gemini/ directories (which is slow).
 	t.Setenv("HOME", dir)
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(dir, ".claude-config"))
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(dir, ".gitconfig-global"))
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 
 	for _, args := range [][]string{
 		{"init"},
@@ -104,12 +107,13 @@ func TestEnable_CreatesSemanticaDir(t *testing.T) {
 	if res.CheckpointID == "" {
 		t.Error("CheckpointID is empty (baseline checkpoint should be created)")
 	}
-	if !res.HooksInstalled {
-		t.Error("HooksInstalled is false")
+	if res.GitHooks == "" {
+		t.Error("GitHooks is empty")
 	}
 }
 
-func TestEnable_InstallsGitHooks(t *testing.T) {
+// Enable writes no git hook files: hooks come from `semantica install`.
+func TestEnable_WritesNoGitHooks(t *testing.T) {
 	dir := initGitRepo(t)
 	ctx := context.Background()
 
@@ -133,58 +137,55 @@ func TestEnable_InstallsGitHooks(t *testing.T) {
 		hooksDir = filepath.Join(dir, hooksDir)
 	}
 
-	for _, hookName := range []string{"pre-commit", "commit-msg"} {
+	for _, hookName := range []string{"pre-commit", "prepare-commit-msg", "commit-msg", "post-commit"} {
 		if _, err := os.Stat(filepath.Join(hooksDir, hookName)); !os.IsNotExist(err) {
 			t.Errorf("hook %s installed, want none (stat err=%v)", hookName, err)
 		}
 	}
-
-	for _, hookName := range []string{"prepare-commit-msg", "post-commit"} {
-		hookPath := filepath.Join(hooksDir, hookName)
-		data, err := os.ReadFile(hookPath)
-		if err != nil {
-			t.Errorf("hook %s not installed: %v", hookName, err)
-			continue
-		}
-
-		content := string(data)
-		if !strings.Contains(content, "Semantica git hook") {
-			t.Errorf("hook %s missing Semantica marker", hookName)
-		}
-		if !strings.Contains(content, "semantica hook") {
-			t.Errorf("hook %s missing semantica hook invocation", hookName)
-		}
-
-		// Verify executable (Windows ignores permission bits).
-		if runtime.GOOS != "windows" {
-			info, _ := os.Stat(hookPath)
-			if info.Mode()&0o100 == 0 {
-				t.Errorf("hook %s is not executable", hookName)
-			}
-		}
-	}
 }
 
-func TestEnable_UpdatesGitignore(t *testing.T) {
+// Enable hides its store and the agent config files it creates from git
+// without creating or editing a tracked file.
+func TestEnable_LeavesWorkingTreeClean(t *testing.T) {
 	dir := initGitRepo(t)
+	// Keep user-level state outside the repository under test.
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("SEMANTICA_HOME", filepath.Join(home, ".semantica"))
 	ctx := context.Background()
 
 	svc, err := NewEnableService(EnableServiceOptions{RepoPath: dir, Registry: providers.NewHookRegistry()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Enable(ctx, EnableOptions{}); err != nil {
+	res, err := svc.Enable(ctx, EnableOptions{})
+	if err != nil {
 		t.Fatal(err)
 	}
+	if len(res.Providers) == 0 {
+		t.Fatal("no agent config written; the test would not cover info/exclude")
+	}
 
-	data, err := os.ReadFile(filepath.Join(dir, ".gitignore"))
+	if data, err := os.ReadFile(filepath.Join(dir, ".semantica", ".gitignore")); err != nil || string(data) != "*\n" {
+		t.Errorf(".semantica/.gitignore = %q, %v; want \"*\\n\"", data, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".gitignore")); !os.IsNotExist(err) {
+		t.Errorf("enable created .gitignore (stat err=%v)", err)
+	}
+	if out := gitOutput(t, dir, "status", "--porcelain", "--untracked-files=all"); out != "" {
+		t.Errorf("working tree not clean after enable:\n%s", out)
+	}
+}
+
+func gitOutput(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	out, err := cmd.Output()
 	if err != nil {
-		t.Fatalf("no .gitignore: %v", err)
+		t.Fatalf("git %v: %v", args, err)
 	}
-
-	if !strings.Contains(string(data), ".semantica/") {
-		t.Error(".gitignore does not contain .semantica/ entry")
-	}
+	return strings.TrimSpace(string(out))
 }
 
 func TestEnable_RejectsDoubleEnable(t *testing.T) {
@@ -615,20 +616,12 @@ func TestEnable_PreservesExistingGitignore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	content := string(data)
-	if !strings.Contains(content, "node_modules/") {
-		t.Error("existing .gitignore content was lost")
-	}
-	if !strings.Contains(content, "*.log") {
-		t.Error("existing .gitignore content was lost")
-	}
-	if !strings.Contains(content, ".semantica/") {
-		t.Error(".semantica/ not added to .gitignore")
+	if string(data) != existing {
+		t.Errorf(".gitignore changed:\n%s", data)
 	}
 }
 
-func TestEnable_GitignoreIdempotent(t *testing.T) {
+func TestEnable_ExcludeIdempotent(t *testing.T) {
 	dir := initGitRepo(t)
 	ctx := context.Background()
 
@@ -645,15 +638,12 @@ func TestEnable_GitignoreIdempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	data, err := os.ReadFile(filepath.Join(dir, ".gitignore"))
+	data, err := os.ReadFile(filepath.Join(dir, ".git", "info", "exclude"))
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	// .semantica/ should appear exactly once
-	count := strings.Count(string(data), ".semantica/")
-	if count != 1 {
-		t.Errorf(".semantica/ appears %d times in .gitignore, want 1", count)
+	if count := strings.Count(string(data), ".claude/settings.local.json"); count != 1 {
+		t.Errorf(".claude/settings.local.json appears %d times in info/exclude, want 1:\n%s", count, data)
 	}
 }
 

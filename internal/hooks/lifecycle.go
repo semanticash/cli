@@ -13,6 +13,7 @@ import (
 	"github.com/semanticash/cli/internal/agents/api"
 	"github.com/semanticash/cli/internal/broker"
 	"github.com/semanticash/cli/internal/doctor"
+	"github.com/semanticash/cli/internal/git"
 	"github.com/semanticash/cli/internal/provenance"
 	"github.com/semanticash/cli/internal/store/blobs"
 	"github.com/semanticash/cli/internal/util"
@@ -1199,6 +1200,11 @@ func writeRoutedEvents(ctx context.Context, matches []broker.RepoMatch, blobStor
 				fmt.Sprintf("write events to repo %s failed (%d events): %v",
 					match.Repo.Path, len(match.Events), err))
 			writeFailed = true
+			continue
+		}
+		// Git older than 2.54 ignores the global hooks; install them here once.
+		if err := git.EnsureFallbackHooks(ctx, match.Repo.Path); err != nil {
+			slog.Warn("install fallback git hooks failed", "repo", match.Repo.Path, "err", err)
 		}
 	}
 

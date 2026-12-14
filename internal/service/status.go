@@ -43,6 +43,7 @@ type StatusResult struct {
 	UpdateDownloadURL  string                 `json:"update_download_url,omitempty"`
 	AutoPlaybook       bool                   `json:"auto_playbook"`
 	GitTrailers        bool                   `json:"git_trailers"`
+	GitHooks           string                 `json:"git_hooks,omitempty"`
 	LastCheckpoint     *LastCheckpointInfo    `json:"last_checkpoint,omitempty"`
 	BlockedBy          *BlockedCheckpointInfo `json:"blocked_by,omitempty"`
 	AuditReadiness     *AuditReadiness        `json:"audit_readiness,omitempty"`
@@ -139,6 +140,7 @@ func (s *StatusService) Status(ctx context.Context, in StatusInput) (*StatusResu
 		RepoProvider: repoProvider,
 		AutoPlaybook: util.IsPlaybookEnabled(semDir),
 		GitTrailers:  util.TrailersEnabled(semDir),
+		GitHooks:     GitHookStatus(ctx, repoRoot),
 	}
 
 	h, err := sqlstore.Open(ctx, dbPath, sqlstore.UserFacingOpenOptions())

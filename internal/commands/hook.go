@@ -5,6 +5,7 @@ import (
 
 	"github.com/semanticash/cli/internal/providers"
 	"github.com/semanticash/cli/internal/service"
+	"github.com/semanticash/cli/internal/util"
 )
 
 func NewHookCmd(rootOpts *RootOptions) *cobra.Command {
@@ -18,8 +19,23 @@ func NewHookCmd(rootOpts *RootOptions) *cobra.Command {
 	cmd.AddCommand(NewHookPrepareCommitMsgCmd(rootOpts))
 	cmd.AddCommand(NewHookPostCommitCmd(rootOpts))
 	cmd.AddCommand(NewHookCommitMsgCmd(rootOpts))
+	for _, sub := range cmd.Commands() {
+		skipWhenDisabled(sub)
+	}
 
 	return cmd
+}
+
+// skipWhenDisabled makes a hook entry point exit 0 without doing anything
+// when SEMANTICA_DISABLED is set.
+func skipWhenDisabled(cmd *cobra.Command) {
+	run := cmd.RunE
+	cmd.RunE = func(c *cobra.Command, args []string) error {
+		if util.HooksDisabled() {
+			return nil
+		}
+		return run(c, args)
+	}
 }
 
 func NewHookPrepareCommitMsgCmd(rootOpts *RootOptions) *cobra.Command {

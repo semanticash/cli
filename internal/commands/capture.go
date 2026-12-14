@@ -85,6 +85,14 @@ func NewCaptureCmd() *cobra.Command {
 				logCaptureError(providerName, hookName, "complete hook payload not received before %s; continuing with empty hook payload", stdinReadDeadline)
 			}
 
+			// Store nothing for sessions that concern no listed repository.
+			// This runs before any event is built, so no payload reaches the
+			// shared blob store.
+			cwd, _ := os.Getwd()
+			if !broker.SessionTouchesListedRepo(providerName, payload, cwd, repos) {
+				return nil
+			}
+
 			// Optional cwd preflight. Used by providers whose hook
 			// configuration is user-global (and therefore fires on every
 			// session on the machine) to suppress side effects when the
@@ -130,6 +138,7 @@ func NewCaptureCmd() *cobra.Command {
 		},
 	}
 
+	skipWhenDisabled(cmd)
 	return cmd
 }
 

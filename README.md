@@ -10,7 +10,7 @@ Semantica tracks AI coding activity in your repositories and ties it to your Git
 It answers the question Git cannot: **who or what wrote this code, and how did it happen?**
 
 It works by installing lightweight Git hooks that record commit lineage, ingest AI agent data, and compute attribution locally.
-Core capture works with zero configuration beyond `semantica enable`.
+Core capture works with zero configuration beyond `semantica install` once per machine and `semantica enable` in each repository.
 
 Website: [semantica.sh](https://www.semantica.sh)
 
@@ -86,7 +86,8 @@ semantica completion fish | source     # fish
 
 ```bash
 cd /path/to/your/repo
-semantica enable        # installs hooks, detects AI providers, creates a baseline lineage record
+semantica install       # once per machine: sets up git hooks in the global git config
+semantica enable        # adds this repo, installs agent hooks, creates a baseline lineage record
 ```
 <p align="left">
   <img src="docs/images/semantica-enable-view-screen.png" alt="semantica enable output" width="600">
@@ -114,7 +115,7 @@ notes.
 > [provider reload instructions](docs/providers.md#reloading-agents-after-enable)
 > for details.
 
-All capture and attribution data are stored locally in `.semantica/` - a directory alongside `.git`, added to `.gitignore` automatically. Every worktree of a repository uses this one store, and `semantica enable` run inside a worktree enables the main repository.
+All capture and attribution data are stored locally in `.semantica/` - a directory alongside `.git` that ignores itself, so no tracked file changes. Every worktree of a repository uses this one store, and `semantica enable` run inside a worktree enables the main repository.
 Semantica never writes to Git history or creates side branches; lineage metadata lives in its own database and content-addressed blob store.
 
 Each completed AI turn is also packaged locally into a provenance bundle. The

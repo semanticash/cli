@@ -254,6 +254,9 @@ func statusSettingsFields(res *service.StatusResult) []statusField {
 	}
 	fields = append(fields, statusField{Label: "Auto-playbook", Value: enabledValue(res.AutoPlaybook)})
 	fields = append(fields, statusField{Label: "Git Trailers", Value: enabledValue(res.GitTrailers)})
+	if res.GitHooks != "" {
+		fields = append(fields, statusField{Label: "Git Hooks", Value: res.GitHooks})
+	}
 	if len(res.Providers) > 0 {
 		fields = append(fields, statusField{Label: "Agents", Value: strings.Join(res.Providers, ", ")})
 	}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -21,18 +22,23 @@ func TestEnableCommitWorkerExplain(t *testing.T) {
 		t.Fatalf("lineage.db not created: %v", err)
 	}
 
-	// Git hooks should be installed.
-	for _, hook := range []string{"prepare-commit-msg", "post-commit"} {
-		hookPath := filepath.Join(dir, ".git", "hooks", hook)
-		if _, err := os.Stat(hookPath); err != nil {
-			t.Errorf("hook %s not installed: %v", hook, err)
-		}
-	}
-	for _, hook := range []string{"pre-commit", "commit-msg"} {
+	// Git hooks come from the global config; the repository gets none.
+	for _, hook := range []string{"pre-commit", "prepare-commit-msg", "commit-msg", "post-commit"} {
 		if _, err := os.Stat(filepath.Join(dir, ".git", "hooks", hook)); !os.IsNotExist(err) {
-			t.Errorf("hook %s installed, want none (stat err=%v)", hook, err)
+			t.Errorf("hook %s installed in the repository (stat err=%v)", hook, err)
 		}
 	}
+	if out := runGit(t, env, dir, "hook", "list", "prepare-commit-msg"); !strings.Contains(out, "semantica-prepare-commit-msg") {
+		t.Errorf("global prepare-commit-msg hook missing:\n%s", out)
+	}
+	// The store is ignored without a tracked .gitignore.
+	if out := runGit(t, env, dir, "status", "--porcelain", "--untracked-files=no"); strings.TrimSpace(out) != "" {
+		t.Errorf("enable changed tracked files:\n%s", out)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".gitignore")); !os.IsNotExist(err) {
+		t.Errorf("enable created .gitignore (stat err=%v)", err)
+	}
+	runGit(t, env, dir, "check-ignore", "-q", ".semantica/lineage.db")
 
 	// Baseline checkpoint should exist.
 	baseline := listCheckpoints(t, env, dir)

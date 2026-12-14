@@ -68,7 +68,7 @@ See [providers.md](providers.md) for provider-specific hook details.
 
 ## Git hooks
 
-Semantica installs two Git hooks via `semantica enable`. Each hook invokes the `semantica` binary as a subprocess.
+`semantica install` adds two Git hooks to the global git config as `hook.semantica-prepare-commit-msg` and `hook.semantica-post-commit` (Git 2.54 or later; `core.hooksPath` is never changed). Each runs `semantica hook <name>` only when `semantica` is on `PATH`, and never fails the commit. The binary returns at once unless the repository is enabled or when `SEMANTICA_DISABLED` is set. With older Git, the first capture routed to an enabled repository installs the same hooks in that repository's hooks folder, wrapping any existing hook, and records that in `.semantica/git-hooks`; `semantica uninstall` removes them and restores the wrapped hook.
 
 ### prepare-commit-msg
 

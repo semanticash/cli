@@ -107,19 +107,29 @@ func MutationPaths(ev RawEvent) (mutation bool, paths []string, missing bool) {
 func PlanRoutes(events []RawEvent, repos []RegisteredRepo) (matches []RepoMatch, unresolved []RawEvent) {
 	for _, ev := range events {
 		// Preserve the registered launch repository for evidence retrieval.
+		launchedListed := false
 		if r := DeepestActiveRepo(ev.SourceProjectPath, repos); r != nil {
 			ev.ResolvedRepoRoot = r.Path
+			launchedListed = true
 		}
-		mutation, paths, missing := MutationPaths(ev)
+		mutation, paths, unknown := MutationPaths(ev)
 		if mutation {
 			routed := ev
 			routed.FilePaths = paths
+			unlisted, listed := false, 0
 			for _, path := range paths {
 				if len(RouteEvents([]RawEvent{{FilePaths: []string{path}}}, repos)) == 0 {
-					missing = true
+					unlisted = true
+				} else {
+					listed++
 				}
 			}
-			if missing || len(paths) == 0 {
+			missing := unknown || unlisted
+			// Keep an event without a full destination only for a session
+			// launched in a listed repo, and never one whose known paths are
+			// all in unlisted repos.
+			allUnlisted := len(paths) > 0 && listed == 0 && !unknown
+			if launchedListed && !allUnlisted && (missing || len(paths) == 0) {
 				unresolved = append(unresolved, ev)
 			}
 			if missing {

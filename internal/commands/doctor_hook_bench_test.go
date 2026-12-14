@@ -26,7 +26,7 @@ func TestSummarizeHookBench(t *testing.T) {
 		rec("post", "a", 200, "closed_complete", map[string]int64{"hash": 20, "ref_release": 24}),
 		rec("pre", "b", 60, "registered", nil),
 		rec("post", "b", 220, "closed_complete", nil),
-		rec("pre", "c", 50, "registered", nil), // unpaired pre
+		rec("pre", "c", 50, "registered", nil),        // unpaired pre
 		rec("post", "d", 210, "closed_complete", nil), // unpaired post
 	}
 	s := summarizeHookBench(recs)

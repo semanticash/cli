@@ -131,9 +131,9 @@ func NewAgentsCmd(rootOpts *RootOptions) *cobra.Command {
 				}
 			}
 
-			// Ensure gitignore entries for all selected providers.
-			if err := service.EnsureProviderGitignore(repoRoot, selected, make(map[string]bool)); err != nil {
-				fmt.Fprintf(os.Stderr, "warning: failed to update .gitignore: %v\n", err)
+			// Exclude config files for all selected providers.
+			if err := service.EnsureProviderExcludes(repoRoot, selected, make(map[string]bool)); err != nil {
+				fmt.Fprintf(os.Stderr, "warning: failed to update info/exclude: %v\n", err)
 			}
 
 			// Update settings with final state.

@@ -70,6 +70,8 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+      - name: gofmt
+        run: make fmt-check
       - name: golangci-lint
         uses: golangci/golangci-lint-action@v9
         with:
@@ -95,17 +97,39 @@ jobs:
         run: goreleaser build --snapshot --clean
 
   e2e:
-    name: E2E tests
-    runs-on: ubuntu-latest
+    name: E2E tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+      # Git hooks from config need Git 2.54 or later.
+      - name: Install recent Git (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo add-apt-repository -y ppa:git-core/ppa
+          sudo apt-get update -q
+          sudo apt-get install -y -q git
+      - name: Install recent Git (macOS)
+        if: runner.os == 'macOS'
+        run: brew install git || brew upgrade git
+      - name: Git version
+        run: git --version
       - name: Build binary
         run: make build
       - name: Run E2E tests
-        run: go test -tags e2e -count=1 -timeout 120s -v ./e2e/...
+        env:
+          SEMANTICA_REQUIRE_CONFIG_HOOKS: "1"
+        run: go test -tags e2e -count=1 -timeout 300s -v ./e2e/...
+      - name: Run global-hook unit tests
+        env:
+          SEMANTICA_REQUIRE_CONFIG_HOOKS: "1"
+        run: go test -count=1 -run 'GlobalHooks' ./internal/git/
 
   shellcheck:
     name: Validate install script
