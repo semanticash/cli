@@ -151,9 +151,11 @@ func TestCleanEnv_FiltersGitAndClaudeCode(t *testing.T) {
 		"GIT_WORK_TREE=/repo",
 		"CLAUDECODE=1",
 		"PATH=/usr/bin",
+		"SEMANTICA_DISABLED=0",
 	}
 	got := cleanEnv(env)
-	want := map[string]bool{"HOME=/workspace/home": true, "PATH=/usr/bin": true}
+	// Generation runs always disable Semantica's own hooks.
+	want := map[string]bool{"HOME=/workspace/home": true, "PATH=/usr/bin": true, "SEMANTICA_DISABLED=1": true}
 	if len(got) != len(want) {
 		t.Fatalf("got %d vars, want %d: %v", len(got), len(want), got)
 	}

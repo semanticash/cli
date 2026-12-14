@@ -77,8 +77,12 @@ func TestPlanRoutesDoesNotAssignMutationsByCWD(t *testing.T) {
 		{"unknown_tool", mutationEvent("unknown", "CustomTool", "", "/work/a"), "", true},
 		{"write_b", mutationEvent("write", "Write", "/work/b/code.go", "/work/a"), "/work/b", false},
 		{"nested", mutationEvent("nested", "Edit", "/work/b/nested/code.go", "/work/a"), "/work/b/nested", false},
-		{"unregistered", mutationEvent("outside", "Write", "/outside/code.go", "/work/a"), "", true},
-		{"relative_unknown", mutationEvent("relative", "Write", "code.go", ""), "", true},
+		// Known paths all in unlisted repos: nothing is kept.
+		{"unregistered", mutationEvent("outside", "Write", "/outside/code.go", "/work/a"), "", false},
+		// Unknown destination: kept only for a session launched in a listed repo.
+		{"relative_unknown_unlisted_launch", mutationEvent("relative", "Write", "code.go", ""), "", false},
+		{"relative_unknown_unlisted_cwd", mutationEvent("relative2", "Write", "code.go", "/elsewhere"), "", false},
+		{"relative_unknown_in_listed", mutationEvent("relative3", "Write", "code.go", "/work/a"), "", true},
 		{"read_context", mutationEvent("read", "Read", "", "/work/a"), "/work/a", false},
 		{"conversation", RawEvent{EventID: "text", SourceProjectPath: "/work/a"}, "/work/a", false},
 	} {
@@ -102,8 +106,8 @@ func TestPlanRoutesDoesNotAssignMutationsByCWD(t *testing.T) {
 		t.Fatal("public fallback accepts mutations")
 	}
 	repos[1].Active = false
-	if m, u := PlanRoutes([]RawEvent{mutationEvent("disabled", "Write", "/work/b/file", "/work/a")}, repos); len(m) != 0 || len(u) != 1 {
-		t.Fatal("inactive destination accepted")
+	if m, u := PlanRoutes([]RawEvent{mutationEvent("disabled", "Write", "/work/b/file", "/work/a")}, repos); len(m) != 0 || len(u) != 0 {
+		t.Fatalf("inactive destination accepted or retained: %+v %+v", m, u)
 	}
 }
 

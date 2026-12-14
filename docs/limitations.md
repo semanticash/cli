@@ -14,6 +14,9 @@ Known constraints and intentional scope boundaries. Feature-specific caveats are
 ## Capture scope
 
 - Capture only happens where Semantica hooks are installed. In practice, sessions launched from a Semantica-enabled repo are captured; activity in repos without `semantica enable` is not.
+- An agent session is stored only if it was launched in an enabled repository or one of its hook payloads names an enabled repository's path; after that, the rest of the session is kept. A session launched elsewhere is kept from the first hook that names an enabled repository, such as its first edit there, so its earlier turns are not recorded. Edits whose known paths are all outside enabled repositories are dropped, and edits with no known destination are retained as unresolved only for sessions launched in an enabled repository.
+- Payloads read while capturing a turn enter the shared object store (`$SEMANTICA_HOME/objects`) before events are routed, including payloads of events that then route nowhere. The store is not yet cleaned up.
+- Git hooks from the global git config need Git 2.54 or later. With older Git, they are added to an enabled repository's hooks folder at its first capture, so commits made before that are not linked.
 - Capture is **per-machine**. Another developer or CI runner working on the same repo needs its own Semantica setup to capture their sessions.
 - If the CLI is upgraded or the capture state directory (`$SEMANTICA_HOME/capture/`) is cleared mid-session, offset state for in-progress sessions is lost. The worker reconciliation pass recovers what it can, but some events may be missed.
 - Repository workers reconcile only capture state owned by the locked repository. Cross-repository sessions wait for an unscoped capture. Transcript switches preserve unresolved segments as doctor-visible orphan snapshots, but do not replay them automatically.

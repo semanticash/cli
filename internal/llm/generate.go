@@ -277,15 +277,16 @@ func formatShellError(ctx context.Context, err error, stderr *bytes.Buffer, star
 // cleanEnv removes environment variables that would cause the AI CLI
 // subprocess to discover the user's repository or detect a nested session.
 func cleanEnv(env []string) []string {
-	filtered := make([]string, 0, len(env))
+	filtered := make([]string, 0, len(env)+1)
 	for _, e := range env {
 		key := e[:strings.IndexByte(e, '=')]
-		if strings.HasPrefix(key, "GIT_") || key == "CLAUDECODE" {
+		if strings.HasPrefix(key, "GIT_") || key == "CLAUDECODE" || key == util.DisabledEnv {
 			continue
 		}
 		filtered = append(filtered, e)
 	}
-	return filtered
+	// The agent's own hooks would otherwise record this generation run.
+	return append(filtered, util.DisabledEnv+"=1")
 }
 
 // parseNarrativeJSON extracts a NarrativeResult from a raw LLM response string.

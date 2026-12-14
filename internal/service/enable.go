@@ -55,7 +55,7 @@ type EnableResult struct {
 	UpdateAvailable    bool     `json:"update_available,omitempty"`
 	LatestVersion      string   `json:"latest_version,omitempty"`
 	UpdateDownloadURL  string   `json:"update_download_url,omitempty"`
-	HooksInstalled     bool     `json:"hooks_installed"`
+	GitHooks           string   `json:"git_hooks"`
 	Providers          []string `json:"providers,omitempty"`
 }
 
@@ -92,8 +92,8 @@ func (s *EnableService) Enable(ctx context.Context, opts EnableOptions) (*Enable
 				return nil, fmt.Errorf("install provider hooks: %w", hookErr)
 			}
 
-			if err := EnsureProviderGitignore(configRoot, installed, preExisting); err != nil {
-				fmt.Fprintf(os.Stderr, "semantica: warning: failed to update .gitignore for providers: %v\n", err)
+			if err := EnsureProviderExcludes(configRoot, installed, preExisting); err != nil {
+				fmt.Fprintf(os.Stderr, "semantica: warning: failed to update info/exclude for providers: %v\n", err)
 			}
 
 			result, localErr := reEnableLocal(ctx, repo, repoRoot, semDir, dbPath, installed)
@@ -137,8 +137,8 @@ func (s *EnableService) Enable(ctx context.Context, opts EnableOptions) (*Enable
 	}
 	result.Providers = installed
 
-	if err := EnsureProviderGitignore(configRoot, installed, preExisting); err != nil {
-		fmt.Fprintf(os.Stderr, "semantica: warning: failed to update .gitignore for providers: %v\n", err)
+	if err := EnsureProviderExcludes(configRoot, installed, preExisting); err != nil {
+		fmt.Fprintf(os.Stderr, "semantica: warning: failed to update info/exclude for providers: %v\n", err)
 	}
 
 	if err := registerInBroker(ctx, repoRoot); err != nil {
@@ -157,8 +157,8 @@ func (s *EnableService) Enable(ctx context.Context, opts EnableOptions) (*Enable
 }
 
 // reEnableLocal performs local state updates for a re-enable: reads existing
-// settings, merges providers, writes settings, and reinstalls hooks. Enabled
-// stays false until activateLocal runs.
+// settings, merges providers and writes settings. Enabled stays false until
+// activateLocal runs.
 func reEnableLocal(ctx context.Context, repo *git.Repo, repoRoot, semDir, dbPath string, installedProviders []string) (*EnableResult, error) {
 	settings, err := util.ReadSettings(semDir)
 	if err != nil {
@@ -171,21 +171,16 @@ func reEnableLocal(ctx context.Context, repo *git.Repo, repoRoot, semDir, dbPath
 		return nil, fmt.Errorf("write settings.json: %w", err)
 	}
 
-	// Reinstall hooks to ensure on-disk scripts are up to date.
-	hooksInstalled := true
-	for _, hi := range gitHooks {
-		if err := repo.InstallSemanticaHook(ctx, hi); err != nil {
-			fmt.Fprintf(os.Stderr, "semantica: warning: reinstall %s hook: %v\n", hi.Name, err)
-			hooksInstalled = false
-		}
+	if err := ensureStoreIgnored(semDir); err != nil {
+		fmt.Fprintf(os.Stderr, "semantica: warning: failed to write .semantica/.gitignore: %v\n", err)
 	}
 
 	return &EnableResult{
-		RepoRoot:       repoRoot,
-		SemanticaDir:   semDir,
-		DBPath:         dbPath,
-		HooksInstalled: hooksInstalled,
-		Providers:      installedProviders,
+		RepoRoot:     repoRoot,
+		SemanticaDir: semDir,
+		DBPath:       dbPath,
+		GitHooks:     GitHookStatus(ctx, repo.Root()),
+		Providers:    installedProviders,
 	}, nil
 }
 
@@ -339,33 +334,56 @@ func (s *EnableService) initLocalState(
 		}
 	}
 
-	// A bare repository's store is inside its git folder, outside any working tree.
-	if repo.StoreRoot() == AgentConfigRoot(repo) {
-		if err := ensureSemanticaGitignore(repoRoot); err != nil {
-			fmt.Fprintf(os.Stderr, "semantica: warning: failed to update .gitignore: %v\n", err)
-		}
-	}
-
-	for _, hi := range gitHooks {
-		if err := repo.InstallSemanticaHook(ctx, hi); err != nil {
-			return nil, fmt.Errorf("install %s hook: %w", hi.Name, err)
-		}
+	if err := ensureStoreIgnored(semDir); err != nil {
+		fmt.Fprintf(os.Stderr, "semantica: warning: failed to write .semantica/.gitignore: %v\n", err)
 	}
 
 	return &EnableResult{
-		RepoRoot:       repoRoot,
-		SemanticaDir:   semDir,
-		DBPath:         dbPath,
-		RepositoryID:   repoID,
-		CheckpointID:   checkpointID,
-		HooksInstalled: true,
+		RepoRoot:     repoRoot,
+		SemanticaDir: semDir,
+		DBPath:       dbPath,
+		RepositoryID: repoID,
+		CheckpointID: checkpointID,
+		GitHooks:     GitHookStatus(ctx, repo.Root()),
 	}, nil
 }
 
-// gitHooks are the git hooks Semantica installs in each enabled repository.
-var gitHooks = []git.HookInstallOptions{
-	{Name: "prepare-commit-msg", Subcommand: "prepare-commit-msg", PassArgs: true},
-	{Name: "post-commit", Subcommand: "post-commit"},
+// ensureStoreIgnored hides the store from git without touching tracked files.
+func ensureStoreIgnored(semDir string) error {
+	path := filepath.Join(semDir, ".gitignore")
+	if data, err := os.ReadFile(path); err == nil && string(data) == "*\n" {
+		return nil
+	}
+	return os.WriteFile(path, []byte("*\n"), 0o644)
+}
+
+// GitHookStatus describes how git hooks reach the repository at repoPath.
+func GitHookStatus(ctx context.Context, repoPath string) string {
+	msg, _ := CheckGitHooks(ctx, repoPath)
+	return msg
+}
+
+// CheckGitHooks describes how git hooks reach the repository at repoPath and
+// reports whether commits there will run them.
+func CheckGitHooks(ctx context.Context, repoPath string) (string, bool) {
+	supported, version, err := git.SupportsConfigHooks(ctx)
+	if err != nil {
+		return "unknown (" + err.Error() + ")", false
+	}
+	if supported {
+		if git.GlobalHooksInstalled(ctx) {
+			return "global git config", true
+		}
+		return "not set up: run `semantica install`", false
+	}
+	switch git.HookMode(repoPath) {
+	case git.HookModeFallback:
+		return "installed in this repository (" + version + " is older than 2.54)", true
+	case git.HookModeOff:
+		return "removed by `semantica uninstall`: run `semantica install`", false
+	default:
+		return "added to this repository on first capture (" + version + " is older than 2.54)", true
+	}
 }
 
 // AgentConfigRoot returns where per-repo agent config files go: the store
@@ -377,12 +395,8 @@ func AgentConfigRoot(repo *git.Repo) string {
 	return repo.Root()
 }
 
-func ensureSemanticaGitignore(repoRoot string) error {
-	return util.EnsureGitignoreEntries(repoRoot, []string{".semantica/"})
-}
-
 // ProviderGitignorePaths maps hook provider names to repo-local config files
-// that should be gitignored when created by Semantica.
+// that are excluded from git when created by Semantica.
 var ProviderGitignorePaths = map[string]string{
 	"claude-code": ".claude/settings.local.json",
 	"codex":       ".codex/hooks.json",
@@ -404,9 +418,10 @@ func SnapshotProviderConfigs(repoRoot string) map[string]bool {
 	return existing
 }
 
-// EnsureProviderGitignore adds gitignore entries for provider config files
-// that were created by Semantica (not pre-existing).
-func EnsureProviderGitignore(repoRoot string, installedProviders []string, preExisting map[string]bool) error {
+// EnsureProviderExcludes lists provider config files Semantica created (not
+// pre-existing) in the repository's shared info/exclude, which every
+// worktree reads, so no tracked file changes.
+func EnsureProviderExcludes(repoRoot string, installedProviders []string, preExisting map[string]bool) error {
 	var entries []string
 	for _, name := range installedProviders {
 		if rel, ok := ProviderGitignorePaths[name]; ok && !preExisting[rel] {
@@ -416,7 +431,11 @@ func EnsureProviderGitignore(repoRoot string, installedProviders []string, preEx
 	if len(entries) == 0 {
 		return nil
 	}
-	return util.EnsureGitignoreEntries(repoRoot, entries)
+	common := git.CommonDir(repoRoot)
+	if common == "" {
+		return fmt.Errorf("no git folder found for %s", repoRoot)
+	}
+	return util.EnsureIgnoreEntries(filepath.Join(common, "info", "exclude"), entries)
 }
 
 // activateLocal flips settings.json to Enabled=true. Called only after broker

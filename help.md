@@ -16,13 +16,30 @@ Full command reference for the Semantica CLI. For an overview and quick start, s
 
 ## Commands
 
+### `semantica install`
+
+Sets up Semantica's `prepare-commit-msg` and `post-commit` Git hooks once for the machine, in the global git config (`hook.semantica-*` entries; `core.hooksPath` is never changed). The hooks do nothing in repositories that are not enabled. Needs Git 2.54 or later; with older Git, Semantica adds the hooks to each enabled repository on its first capture instead. Running `install` again with Git 2.54 or later removes those per-repository hooks.
+
+```bash
+semantica install
+semantica install --json
+```
+
+### `semantica uninstall`
+
+Removes the global git hook entries and the per-repository hooks Semantica added, restoring any hook of your own they wrapped. Enabled repositories stay enabled.
+
+```bash
+semantica uninstall
+```
+
 ### `semantica enable`
 
-Initializes Semantica in the current repo. Creates the `.semantica/` directory, installs Git hooks, detects AI agents, and creates a baseline lineage record.
+Initializes Semantica in the current repo and adds it to the list of recorded repositories. Creates the `.semantica/` directory (which ignores itself), installs agent hooks, and creates a baseline lineage record. It writes no Git hook files and does not edit `.gitignore`; agent config files it creates are listed in the repository's `info/exclude`.
 
 ```bash
 semantica enable                             # First-time setup (interactive provider selection)
-semantica enable --force                     # Re-detect providers and reinstall hooks
+semantica enable --force                     # Re-detect providers and reinstall agent hooks
 semantica enable --providers claude-code     # Non-interactive: specify providers directly
 semantica enable --providers kiro-ide        # Install Kiro IDE hooks only
 semantica enable --providers kiro-cli        # Install Kiro CLI hooks only
@@ -36,7 +53,9 @@ semantica enable --providers kiro-cli        # Install Kiro CLI hooks only
 
 ### `semantica disable`
 
-Disables Semantica. Hooks remain installed but become inert. Your data in `.semantica/` is preserved.
+Disables Semantica and removes the repository from the recorded list. Hooks remain installed but do nothing here. Your data in `.semantica/` is preserved.
+
+To pause every Semantica hook for one command or shell, set `SEMANTICA_DISABLED=1`.
 
 ```bash
 semantica disable
@@ -410,7 +429,7 @@ Settings live in `.semantica/settings.json`:
   worker.log          # Background worker + auto-playbook logs
 ```
 
-Everything stays local by default. `.semantica/` is added to `.gitignore` automatically by `semantica enable`. Hosted sync only starts after `semantica connect` for the current repo.
+Everything stays local by default. `.semantica/` contains a `.gitignore` that hides it from Git. Hosted sync only starts after `semantica connect` for the current repo.
 
 Some global state also lives under Semantica's global home directory
 (`$SEMANTICA_HOME`), including the broker registry. When the launcher is

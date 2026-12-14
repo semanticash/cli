@@ -258,7 +258,7 @@ func renderEnablePlain(res *service.EnableResult) string {
 	if res.WorkspaceTierTitle != "" {
 		b.WriteString("Workspace tier: " + res.WorkspaceTierTitle + "\n")
 	}
-	b.WriteString("Hooks: " + hooksSummary(res.HooksInstalled) + "\n")
+	b.WriteString("Git hooks: " + res.GitHooks + "\n")
 
 	if len(res.Providers) > 0 {
 		b.WriteString("Agents: " + strings.Join(res.Providers, ", ") + "\n")
@@ -307,7 +307,7 @@ func renderEnableCard(res *service.EnableResult) string {
 
 	rows := []string{
 		enableCardRow(labelStyle, valueStyle, "Status", "Enabled in "+res.RepoRoot),
-		enableCardRow(labelStyle, valueStyle, "Hooks", hooksSummary(res.HooksInstalled)),
+		enableCardRow(labelStyle, valueStyle, "Git hooks", res.GitHooks),
 	}
 	rows = append(rows, enableCardRow(labelStyle, valueStyle, "Store", res.SemanticaDir))
 	if res.WorkspaceTierTitle != "" {
@@ -351,13 +351,6 @@ func enableCardRow(labelStyle, valueStyle lipgloss.Style, label, value string) s
 		" ",
 		valueStyle.Render(value),
 	)
-}
-
-func hooksSummary(installed bool) string {
-	if installed {
-		return "pre-commit, post-commit, commit-msg installed"
-	}
-	return "installed with warnings"
 }
 
 func enableCardTheme() *huh.Styles {

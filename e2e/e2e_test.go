@@ -62,7 +62,10 @@ func initGitRepo(t *testing.T) (dir string, env []string) {
 	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
 		dir = resolved
 	}
-	t.Cleanup(func() { os.RemoveAll(raw) })
+	// A per-test global git config, outside the working tree, so
+	// `semantica install` never touches the real one.
+	globalConfig := dir + "-gitconfig"
+	t.Cleanup(func() { os.RemoveAll(raw); os.Remove(globalConfig) })
 
 	binDir := filepath.Dir(semBinary)
 	env = []string{
@@ -70,7 +73,7 @@ func initGitRepo(t *testing.T) (dir string, env []string) {
 		"HOME=" + dir,
 		"PATH=" + binDir + ":" + os.Getenv("PATH"),
 		"GIT_CONFIG_NOSYSTEM=1",
-		"GIT_CONFIG_GLOBAL=/dev/null",
+		"GIT_CONFIG_GLOBAL=" + globalConfig,
 	}
 
 	runGit(t, env, dir, "init")
@@ -164,9 +167,36 @@ func commitFile(t *testing.T, env []string, dir, filename, content, message stri
 }
 
 // enableRepo runs `semantica enable` in the given repo directory.
+// enableRepo sets up git hooks for the test's machine and enables dir.
 func enableRepo(t *testing.T, env []string, dir string) {
 	t.Helper()
+	requireConfigHooks(t, env)
+	runSemRaw(t, env, dir, nil, "install")
 	runSem(t, env, dir, "enable")
+}
+
+// requireConfigHooks skips the test when git is too old to run hooks from its
+// config (2.54), unless SEMANTICA_REQUIRE_CONFIG_HOOKS=1 makes that a failure.
+func requireConfigHooks(t *testing.T, env []string) {
+	t.Helper()
+	cmd := exec.Command("git", "--version")
+	cmd.Env = env
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("git --version: %v", err)
+	}
+	var major, minor int
+	if _, err := fmt.Sscanf(string(out), "git version %d.%d", &major, &minor); err != nil {
+		t.Fatalf("parse %q: %v", out, err)
+	}
+	if major > 2 || (major == 2 && minor >= 54) {
+		return
+	}
+	msg := fmt.Sprintf("%s: git hooks from config need Git 2.54 or later", strings.TrimSpace(string(out)))
+	if os.Getenv("SEMANTICA_REQUIRE_CONFIG_HOOKS") == "1" {
+		t.Fatal(msg)
+	}
+	t.Skip(msg)
 }
 
 // --- JSON output structs (subset of fields used by tests) ---

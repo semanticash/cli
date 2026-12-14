@@ -267,8 +267,8 @@ kiro-cli agent set-default semantica
 
 ## Gemini CLI
 
-**Hook config**: `.gemini/settings.json` (repository-local; added to
-`.gitignore` when created by Semantica)
+**Hook config**: `.gemini/settings.json` (repository-local; listed in the
+repository's `info/exclude` when created by Semantica)
 
 Gemini CLI stores conversation history in project-specific directories under
 `~/.gemini/tmp/`. Semantica supports both legacy JSON transcripts and newer

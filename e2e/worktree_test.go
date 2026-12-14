@@ -107,7 +107,7 @@ func TestEnableInWorktreeEnablesMainRepo(t *testing.T) {
 	dir, env := initGitRepo(t)
 	wt := addWorktree(t, env, dir, "feature")
 
-	runSem(t, env, wt, "enable")
+	enableRepo(t, env, wt)
 
 	assertNoStore(t, wt)
 	if _, err := os.Stat(filepath.Join(dir, ".semantica", "enabled")); err != nil {
@@ -132,7 +132,7 @@ func TestBareRepoWorktreesShareStore(t *testing.T) {
 	runGit(t, env, bare, "worktree", "add", "-q", "-b", "wa", a)
 	runGit(t, env, bare, "worktree", "add", "-q", "-b", "wb", b)
 
-	runSem(t, env, a, "enable")
+	enableRepo(t, env, a)
 	if _, err := os.Stat(filepath.Join(bare, ".semantica", "enabled")); err != nil {
 		t.Fatalf("bare repository store not enabled: %v", err)
 	}

@@ -17,6 +17,7 @@ import (
 	"github.com/semanticash/cli/internal/git"
 	"github.com/semanticash/cli/internal/hooks"
 	"github.com/semanticash/cli/internal/launcher"
+	"github.com/semanticash/cli/internal/service"
 	"github.com/semanticash/cli/internal/util"
 	"github.com/semanticash/cli/internal/version"
 )
@@ -495,7 +496,12 @@ func checkGitHooks(ctx context.Context, repoPath string) []Check {
 		}}
 	}
 
-	var checks []Check
+	mode, ok := service.CheckGitHooks(ctx, repoPath)
+	modeStatus := StatusOK
+	if !ok {
+		modeStatus = StatusWarn
+	}
+	checks := []Check{{Category: "hooks", ID: "git:mode", Status: modeStatus, Message: "git hooks: " + mode}}
 	for _, name := range []string{"prepare-commit-msg", "post-commit"} {
 		path := filepath.Join(hooksDir, name)
 		data, err := os.ReadFile(path)
