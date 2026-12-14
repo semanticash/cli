@@ -76,13 +76,34 @@ func mentionsListedRepo(payload []byte, repos []RegisteredRepo) bool {
 		}
 		for _, p := range []string{r.Path, r.CanonicalPath} {
 			for _, form := range pathForms(p) {
-				if bytes.Contains(haystack, []byte(form)) {
+				if containsPath(haystack, []byte(form)) {
 					return true
 				}
 			}
 		}
 	}
 	return false
+}
+
+// containsPath reports whether path occurs in haystack as a whole path or a
+// path prefix: followed by a separator, a closing quote or the end, so /x/api
+// does not match /x/api-docs.
+func containsPath(haystack, path []byte) bool {
+	for i := 0; ; {
+		j := bytes.Index(haystack[i:], path)
+		if j < 0 {
+			return false
+		}
+		end := i + j + len(path)
+		if end == len(haystack) {
+			return true
+		}
+		switch haystack[end] {
+		case '/', '\\', '"':
+			return true
+		}
+		i += j + 1
+	}
 }
 
 // pathForms returns the lower-case spellings a repository path can take in a

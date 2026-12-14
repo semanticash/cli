@@ -61,8 +61,6 @@ func storeRootFor(worktree string) string {
 	return worktree
 }
 
-// commonDirFor returns the common git folder of a linked worktree and true,
-// or false for a main working tree.
 // CommonDir returns the git folder shared by every worktree of the repository
 // whose working tree top is worktree, reading git's files without running git.
 // It returns "" when worktree has no readable .git.
@@ -86,6 +84,8 @@ func CommonDir(worktree string) string {
 	return gitDir
 }
 
+// commonDirFor returns the common git folder of a linked worktree and true,
+// or false for a main working tree.
 func commonDirFor(worktree string) (string, bool) {
 	dotgit := filepath.Join(worktree, ".git")
 	st, err := os.Stat(dotgit)

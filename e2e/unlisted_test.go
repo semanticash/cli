@@ -147,6 +147,33 @@ func TestUnlistedSessionStoresNothing(t *testing.T) {
 	}
 }
 
+// A session in a sibling folder whose name extends the listed repo's (api
+// next to api-docs) stores nothing and writes no session marker.
+func TestSiblingFolderSessionStoresNothing(t *testing.T) {
+	listed, env := initGitRepo(t)
+	enableRepo(t, env, listed)
+	sibling := listed + "-docs"
+	t.Cleanup(func() { os.RemoveAll(sibling) })
+	runGit(t, env, filepath.Dir(listed), "init", "-q", sibling)
+	claudeDir := filepath.Join(scratchDir(t), "claude")
+	env = withEnv(env, "CLAUDE_CONFIG_DIR="+claudeDir)
+	semHome := filepath.Join(listed, ".semantica-global")
+	objects := filepath.Join(semHome, "objects")
+	before := fileCount(t, objects)
+
+	claudeTurn(t, env, sibling, claudeDir, "sess-sibling", filepath.Join(sibling, "x.go"))
+
+	if n := fileCount(t, objects) - before; n != 0 {
+		t.Errorf("sibling session wrote %d blobs to the shared store", n)
+	}
+	if n := fileCount(t, filepath.Join(semHome, "capture", "listed-sessions")); n != 0 {
+		t.Errorf("sibling session wrote %d session markers", n)
+	}
+	if n := sessionCount(t, env, listed); n != 0 {
+		t.Errorf("listed repo recorded %d sessions", n)
+	}
+}
+
 // A session launched in a listed repository that edits an unlisted one keeps
 // no copy of that edit.
 func TestListedSessionDropsUnlistedEdit(t *testing.T) {

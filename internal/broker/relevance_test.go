@@ -2,6 +2,8 @@ package broker
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -23,6 +25,11 @@ func TestSessionTouchesListedRepo(t *testing.T) {
 		{"windows escaped", `{"file_path":` + esc(`c:\work\win\a.go`) + `}`, "/elsewhere", true},
 		{"windows forward slashes", `{"file_path":"C:/Work/Win/a.go"}`, "/elsewhere", true},
 		{"inactive repo", `{"file_path":"/work/off/a.go"}`, "/elsewhere", false},
+		{"repo path alone", `{"cwd":"/work/listed"}`, "/elsewhere", true},
+		{"repo path at end", `cd /work/listed`, "/elsewhere", true},
+		{"sibling name", `{"cwd":"/work/listed-docs","file_path":"/work/listed-docs/a.go"}`, "/work/listed-docs", false},
+		{"sibling then repo", `{"a":"/work/listed-docs/x","b":"/work/listed/y"}`, "/elsewhere", true},
+		{"windows sibling", `{"file_path":` + esc(`C:\Work\Win-docs\a.go`) + `}`, "/elsewhere", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := SessionTouchesListedRepo("p", []byte(tc.payload), tc.cwd, repos); got != tc.want {
@@ -53,5 +60,21 @@ func TestSessionTouchesListedRepo_RemembersSession(t *testing.T) {
 	}
 	if SessionTouchesListedRepo("codex", stop, "/elsewhere", repos) {
 		t.Error("same session ID from another provider kept")
+	}
+}
+
+// A session in a sibling folder whose name extends a listed repo's is not
+// kept and leaves no session marker.
+func TestSessionTouchesListedRepo_SiblingWritesNoMarker(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("SEMANTICA_HOME", home)
+	repos := []RegisteredRepo{makeRepo("/x/api")}
+	payload := []byte(`{"session_id":"s1","cwd":"/x/api-docs","tool_input":{"file_path":"/x/api-docs/a.md"}}`)
+
+	if SessionTouchesListedRepo("claude-code", payload, "/x/api-docs", repos) {
+		t.Error("sibling folder matched the listed repo")
+	}
+	if entries, err := os.ReadDir(filepath.Join(home, "capture", "listed-sessions")); err == nil && len(entries) > 0 {
+		t.Errorf("marker written for a sibling session: %v", entries)
 	}
 }
